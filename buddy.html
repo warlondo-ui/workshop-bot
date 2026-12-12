@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Workshop Bot — Scoot, Turbo &amp; Bolts</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f1218;
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #cbd5e1;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: pointer;
+    }
+    canvas.grabbing { cursor: grabbing; }
+
+    .hud {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      font-size: 13px;
+    }
+    .left-hud, .right-hud {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .mood-bar {
+      pointer-events: auto;
+      display: flex;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.72);
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      backdrop-filter: blur(6px);
+    }
+    .btn {
+      pointer-events: auto;
+      background: transparent;
+      border: 1px solid transparent;
+      color: #94a3b8;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .btn:hover { color: #f8fafc; background: rgba(255, 255, 255, 0.08); }
+    .btn.active {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+    }
+    .pill-btn {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+    }
+    .hint {
+      font-size: 12px;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="hud">
+    <div class="left-hud">
+      <div class="mood-bar" id="moodBar">
+        <button class="btn active" data-mood="cozy">Cozy</button>
+        <button class="btn" data-mood="silly">Silly</button>
+        <button class="btn" data-mood="grumpy">Grumpy</button>
+      </div>
+      <button id="tvBtn" class="btn pill-btn">TV: Auto</button>
+      <span class="hint">Rapid-tap the floor to rush over, or pick up &amp; drop him</span>
+    </div>
+    <div class="right-hud">
+      <button id="muteBtn" class="btn pill-btn">Sound: ON</button>
+    </div>
+  </div>
+
+  <canvas id="stage"></canvas>
+
+  <script>
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+    const muteBtn = document.getElementById("muteBtn");
+    const tvBtn = document.getElementById("tvBtn");
+    const moodButtons = document.querySelectorAll("#moodBar .btn");
+
+    let width = 0, height = 0, dpr = 1;
+    let floorTop = 0, floorBottom = 0;
+    let bot = null;
+
+    function updateBounds() {
+      floorTop = height * 0.42;
+      floorBottom = height - 18;
+    }
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth || 800;
+      height = window.innerHeight || 600;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      updateBounds();
+      if (bot) {
+        bot.x = Math.max(60, Math.min(width - 60, bot.x));
+        bot.y = Math.max(floorTop + 22, Math.min(floorBottom - 16, bot.y));
+      }
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    // --- MOOD & TV CONFIG ---
+    const MOODS = {
+      cozy: {
+        led: "#38bdf8",
+        ledGlow: "rgba(56, 189, 248, 0.42)",
+        speed: 120,
+        idleWaitMin: 2.2,
+        idleWaitMax: 4.8
+      },
+      silly: {
+        led: "#34d399",
+        ledGlow: "rgba(52, 211, 153, 0.46)",
+        speed: 205,
+        idleWaitMin: 1.2,
+        idleWaitMax: 2.8
+      },
+      grumpy: {
+        led: "#f97316",
+        ledGlow: "rgba(249, 115, 22, 0.46)",
+        speed: 98,
+        idleWaitMin: 2.5,
+        idleWaitMax: 5.5
+      }
+    };
+    let currentMood = "cozy";
+
+    const TV_CHANNELS = ["auto", "radar", "wave", "bsod", "msg"];
+    const TV_LABELS = {
+      auto: "TV: Auto",
+      radar: "TV: Radar",
+      wave: "TV: Wave",
+      bsod: "TV: BSOD",
+      msg: "TV: Msg"
+    };
+    const TV_MESSAGES = ["SYSTEM OK", "FEED RAM", "NO WIFI?!", "ALL GOOD", "01001000"];
+    let tvChannelIndex = 0;
+    let tvOverride = "auto";
+    let tvMessageIndex = 0;
+
+    // --- WEB AUDIO SYNTHESIZER ---
+    let audioCtx = null;
+    let soundEnabled = true;
+    let lastTalkTime = 0;
+
+    // Continuous light scooting / tread-grind nodes
+    let scootReady = false;
+    let scootOsc = null;
+    let scootOscFilter = null;
+    let scootNoise = null;
+    let scootNoiseFilter = null;
+    let scootGain = null;
+    let lastTreadTickIndex = 0;
+
+    muteBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      muteBtn.textContent = soundEnabled ? "Sound: ON" : "Sound: OFF";
+      if (!soundEnabled && scootGain && audioCtx) {
+        scootGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.02);
+      }
+    });
+
+    function setupScootAudio() {
+      if (scootReady || !audioCtx) return;
+      scootReady = true;
+
+      scootGain = audioCtx.createGain();
+      scootGain.gain.value = 0;
+      scootGain.connect(audioCtx.destination);
+
+      // 1. Soft low mechanical motor hum
+      scootOsc = audioCtx.createOscillator();
+      scootOsc.type = "sawtooth";
+      scootOsc.frequency.value = 68;
+
+      scootOscFilter = audioCtx.createBiquadFilter();
+      scootOscFilter.type = "lowpass";
+      scootOscFilter.frequency.value = 320;
+
+      const oscVol = audioCtx.createGain();
+      oscVol.gain.value = 0.45;
+      scootOsc.connect(scootOscFilter);
+      scootOscFilter.connect(oscVol);
+      oscVol.connect(scootGain);
+      scootOsc.start();
+
+      // 2. Light gritty tread friction texture (looping filtered noise)
+      const bufSize = Math.floor(audioCtx.sampleRate * 0.6);
+      const noiseBuf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+
+      scootNoise = audioCtx.createBufferSource();
+      scootNoise.buffer = noiseBuf;
+      scootNoise.loop = true;
+
+      scootNoiseFilter = audioCtx.createBiquadFilter();
+      scootNoiseFilter.type = "bandpass";
+      scootNoiseFilter.frequency.value = 480;
+      scootNoiseFilter.Q.value = 2.2;
+
+      const noiseVol = audioCtx.createGain();
+      noiseVol.gain.value = 0.55;
+      scootNoise.connect(scootNoiseFilter);
+      scootNoiseFilter.connect(noiseVol);
+      noiseVol.connect(scootGain);
+      scootNoise.start();
+    }
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      if (audioCtx) setupScootAudio();
+    }
+
+    function updateScootSound(speedOnFloor) {
+      if (!audioCtx || !scootReady || !scootGain) return;
+      const t = audioCtx.currentTime;
+
+      if (!soundEnabled || bot.z > 3 || speedOnFloor < 18) {
+        scootGain.gain.setTargetAtTime(0, t, 0.04);
+        return;
+      }
+
+      // Soft, pleasant volume that rises gently with speed
+      const norm = Math.min(1.6, speedOnFloor / 220);
+      const targetGain = 0.022 + norm * 0.024;
+      scootGain.gain.setTargetAtTime(targetGain, t, 0.04);
+      scootOsc.frequency.setTargetAtTime(56 + norm * 42, t, 0.05);
+      scootOscFilter.frequency.setTargetAtTime(260 + norm * 220, t, 0.05);
+      scootNoiseFilter.frequency.setTargetAtTime(380 + norm * 360, t, 0.05);
+
+      // Subtle rhythmic tread-link tick synced to rolling treads
+      const tickIdx = Math.floor(Math.abs(bot.treadPhase) / 1.35);
+      if (tickIdx !== lastTreadTickIndex) {
+        lastTreadTickIndex = tickIdx;
+        playTone(t, 190 + Math.random() * 55, 110, 0.022, 0.015, "triangle", 750);
+      }
+    }
+
+    function playTone(t, fStart, fEnd, dur, vol, type = "sine", cutoff = 2200) {
+      if (!audioCtx || !soundEnabled) return;
+      const osc = audioCtx.createOscillator();
+      const filter = audioCtx.createBiquadFilter();
+      const gain = audioCtx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(35, fStart), t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(35, fEnd), t + dur);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(cutoff, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(vol, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      osc.start(t);
+      osc.stop(t + dur + 0.015);
+    }
+
+    function playToolboxCrash(intensity = 1) {
+      if (!soundEnabled) return;
+      initAudio();
+      if (!audioCtx) return;
+      const t0 = audioCtx.currentTime;
+      const scale = Math.max(0.45, Math.min(1.2, intensity));
+
+      playTone(t0, 95, 36, 0.14, 0.22 * scale, "sine", 300);
+
+      const metalFreqs = [318, 534, 862];
+      metalFreqs.forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const bp = audioCtx.createBiquadFilter();
+        const g = audioCtx.createGain();
+        osc.type = idx % 2 === 0 ? "triangle" : "square";
+        osc.frequency.setValueAtTime(freq + (Math.random() - 0.5) * 35, t0);
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(freq * 1.15, t0);
+        bp.Q.setValueAtTime(4.5, t0);
+
+        g.gain.setValueAtTime(0.11 * scale, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.19 - idx * 0.03);
+
+        osc.connect(bp);
+        bp.connect(g);
+        g.connect(audioCtx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.22);
+      });
+
+      const rattleCount = 4 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < rattleCount; i++) {
+        const delay = 0.035 + i * 0.048 + Math.random() * 0.025;
+        const rf = 1250 + Math.random() * 1450;
+        const vol = (0.07 - i * 0.009) * scale;
+        if (vol > 0.005) {
+          playTone(t0 + delay, rf, rf * 0.82, 0.038, vol, "triangle", 4000);
+        }
+      }
+    }
+
+    function playServoWhirr(up = true) {
+      if (!soundEnabled) return;
+      initAudio();
+      if (!audioCtx) return;
+      const t0 = audioCtx.currentTime;
+      playTone(t0, up ? 160 : 310, up ? 320 : 150, 0.16, 0.035, "sawtooth", 700);
+    }
+
+    function playWeirdBuzz() {
+      if (!soundEnabled) return;
+      initAudio();
+      if (!audioCtx) return;
+      const t0 = audioCtx.currentTime;
+      const style = Math.floor(Math.random() * 3);
+
+      if (style === 0) {
+        const steps = 4 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < steps; i++) {
+          const f = 260 + Math.random() * 480;
+          playTone(t0 + i * 0.038, f, f * (0.9 + Math.random() * 0.25), 0.032, 0.035, "square", 1100);
+        }
+      } else if (style === 1) {
+        playTone(t0, 145, 195, 0.14, 0.04, "sawtooth", 480);
+        playTone(t0 + 0.15, 220, 175, 0.12, 0.035, "triangle", 900);
+      } else {
+        playTone(t0, 520, 290, 0.04, 0.045, "triangle", 1600);
+        playTone(t0 + 0.06, 380, 560, 0.09, 0.045, "sine", 1800);
+      }
+    }
+
+    function speakRobot(reason = "curious") {
+      if (!soundEnabled) return;
+      initAudio();
+      if (!audioCtx) return;
+      const now = performance.now();
+      if (now - lastTalkTime < 200) return;
+      lastTalkTime = now;
+
+      const t0 = audioCtx.currentTime;
+
+      if (reason === "pickup") {
+        playTone(t0, 320, 740, 0.13, 0.07, "sine", 2400);
+        playTone(t0 + 0.11, 620, 490, 0.09, 0.055, "triangle", 1900);
+      } else if (reason === "happy") {
+        const notes = [440, 554, 659];
+        notes.forEach((n, i) => playTone(t0 + i * 0.07, n, n * 1.04, 0.08, 0.055, "sine", 2200));
+      } else if (reason === "recover") {
+        playTone(t0, 290, 210, 0.11, 0.06, "triangle", 1300);
+        playTone(t0 + 0.14, 240, 380, 0.12, 0.055, "sine", 1600);
+      } else if (reason === "turbo") {
+        playTone(t0, 380, 680, 0.11, 0.06, "triangle", 2200);
+      } else if (reason === "question") {
+        playTone(t0, 310, 480, 0.14, 0.055, "sine", 1800);
+      } else if (currentMood === "grumpy") {
+        playTone(t0, 145, 95, 0.13, 0.065, "sawtooth", 560);
+        playTone(t0 + 0.13, 120, 88, 0.12, 0.055, "sawtooth", 500);
+      } else if (currentMood === "silly") {
+        for (let i = 0; i < 4; i++) {
+          const f = 460 + Math.random() * 440;
+          playTone(t0 + i * 0.055, f, f * (Math.random() > 0.5 ? 1.2 : 0.8), 0.05, 0.05, "sine", 2400);
+        }
+      } else {
+        playTone(t0, 360, 460, 0.09, 0.055, "sine", 1800);
+        playTone(t0 + 0.10, 420, 340, 0.10, 0.05, "triangle", 1600);
+      }
+    }
+
+    // --- THE ROBOT ---
+    bot = {
+      x: width / 2,
+      y: height * 0.68,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      facing: 0,
+      targetFacing: 0,
+      bodyLean: 0,
+      treadPhase: 0,
+      treadDroop: 0,
+      headTilt: 0,
+      targetHeadTilt: 0,
+      headBob: 0,
+      headBobV: 0,
+      armAngleL: 0.22,
+      armAngleR: 0.22,
+      antennaAngle: 0,
+      antennaV: 0,
+      lookX: 0,
+      lookY: 0,
+      blinkTimer: 2.8,
+      isBlinking: false,
+      chestPhase: 0,
+      scanActive: false,
+      scanAngle: 0,
+      mode: "idle",
+      modeTimer: 1.5,
+      emotion: "normal",
+      emotionTimer: 0,
+      screenMode: "face",
+      screenTimer: 0,
+      screenText: "SYSTEM OK",
+      targetFloorX: null,
+      targetFloorY: null,
+      speedBoost: 1.0,
+      currentMoveSpeed: 0,
+      recoveryPending: false,
+      recoveryTimer: 0
+    };
+
+    function showOnTV(mode, duration = 0, text = "") {
+      bot.screenMode = mode;
+      bot.screenTimer = duration;
+      if (text) bot.screenText = text;
+    }
+
+    tvBtn.addEventListener("click", () => {
+      initAudio();
+      tvChannelIndex = (tvChannelIndex + 1) % TV_CHANNELS.length;
+      tvOverride = TV_CHANNELS[tvChannelIndex];
+      tvBtn.textContent = TV_LABELS[tvOverride];
+      if (tvOverride === "msg") {
+        tvMessageIndex = (tvMessageIndex + 1) % TV_MESSAGES.length;
+        bot.screenText = TV_MESSAGES[tvMessageIndex];
+      }
+      bot.headBob = 3.5;
+      playWeirdBuzz();
+    });
+
+    function getDepthScale(y) {
+      const t = Math.max(0, Math.min(1, (y - floorTop) / Math.max(1, floorBottom - floorTop)));
+      return 0.72 + t * 0.42;
+    }
+
+    const pings = [];
+    const sparks = [];
+    const dustPuffs = [];
+    const hardwareDebris = []; // Screws, bolts, hex nuts that fly out & vanish!
+
+    function spawnSparks(x, y, count = 7) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 70 + Math.random() * 140;
+        sparks.push({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - 60,
+          life: 0.35 + Math.random() * 0.25,
+          maxLife: 0.55
+        });
+      }
+    }
+
+    function spawnScrewsAndBolts(x, y, intensity = 1) {
+      const types = ["screw", "bolt", "nut"];
+      const count = Math.min(10, Math.floor(4 + intensity * 5));
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = (75 + Math.random() * 175) * Math.max(0.7, intensity);
+        hardwareDebris.push({
+          type: types[Math.floor(Math.random() * types.length)],
+          x: x + (Math.random() - 0.5) * 24,
+          y: Math.max(floorTop + 8, Math.min(floorBottom - 6, y + (Math.random() - 0.5) * 14)),
+          z: 10 + Math.random() * 18,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed * 0.45,
+          vz: (160 + Math.random() * 210) * Math.max(0.75, intensity),
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 18,
+          life: 1.4 + Math.random() * 0.7
+        });
+      }
+    }
+
+    function spawnDust(x, y) {
+      dustPuffs.push({
+        x: x + (Math.random() - 0.5) * 12,
+        y: y + (Math.random() - 0.5) * 6,
+        r: 3 + Math.random() * 3,
+        vx: -bot.facing * (25 + Math.random() * 25),
+        vy: -8 - Math.random() * 12,
+        life: 0.32,
+        maxLife: 0.32
+      });
+    }
+
+    moodButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        initAudio();
+        moodButtons.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentMood = btn.dataset.mood;
+
+        bot.headBob = 6;
+        if (currentMood === "silly") {
+          bot.vz = 180;
+          bot.emotion = "happy";
+          bot.emotionTimer = 0.9;
+        } else if (currentMood === "grumpy") {
+          bot.emotion = "grumpy";
+          bot.emotionTimer = 1.5;
+          bot.targetHeadTilt = -0.14;
+        } else {
+          bot.emotion = "normal";
+          bot.emotionTimer = 0;
+          bot.targetHeadTilt = 0;
+        }
+        speakRobot("talk");
+      });
+    });
+
+    // --- POINTER & TAP-SPEED TRACKING ---
+    const pointer = {
+      x: width / 2,
+      y: height / 2,
+      dragging: false,
+      grabOffsetX: 0,
+      grabAnchorScreenY: 0,
+      downTime: 0,
+      downX: 0,
+      downY: 0,
+      history: [],
+      petScore: 0,
+      lastFloorTapTime: 0,
+      lastFloorTapX: 0,
+      lastFloorTapY: 0
+    };
+
+    function getBotHitCenter() {
+      const s = getDepthScale(bot.y);
+      return {
+        x: bot.x,
+        y: bot.y - bot.z - 50 * s,
+        r: 64 * s
+      };
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      initAudio();
+      const now = performance.now();
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.downTime = now;
+      pointer.downX = e.clientX;
+      pointer.downY = e.clientY;
+      pointer.history = [{ x: e.clientX, y: e.clientY, t: now }];
+
+      const hit = getBotHitCenter();
+      if (Math.hypot(e.clientX - hit.x, e.clientY - hit.y) <= hit.r) {
+        pointer.dragging = true;
+        pointer.grabOffsetX = bot.x - e.clientX;
+        pointer.grabAnchorScreenY = e.clientY + bot.z;
+        bot.vx = 0;
+        bot.vy = 0;
+        bot.vz = 0;
+        bot.speedBoost = 1.0;
+        bot.mode = "carried";
+        bot.scanActive = false;
+        bot.targetFloorX = null;
+        bot.targetFloorY = null;
+        bot.emotion = currentMood === "grumpy" ? "grumpy" : "startled";
+        bot.emotionTimer = 0.6;
+        canvas.classList.add("grabbing");
+        canvas.setPointerCapture(e.pointerId);
+        speakRobot("pickup");
+      } else if (e.clientY >= floorTop + 10) {
+        const tx = Math.max(60, Math.min(width - 60, e.clientX));
+        const ty = Math.max(floorTop + 22, Math.min(floorBottom - 16, e.clientY));
+
+        // Rapid-tap speed boost! Faster tapping = faster scooting!
+        const dtTap = now - pointer.lastFloorTapTime;
+        const distTap = Math.hypot(tx - pointer.lastFloorTapX, ty - pointer.lastFloorTapY);
+
+        if (dtTap < 680) {
+          const proximityBonus = distTap < 240 ? 0.68 : 0.42;
+          const speedFactor = Math.max(0.75, 1.35 - dtTap / 680);
+          bot.speedBoost = Math.min(3.1, bot.speedBoost + proximityBonus * speedFactor);
+        } else {
+          bot.speedBoost = 1.0;
+        }
+
+        pointer.lastFloorTapTime = now;
+        pointer.lastFloorTapX = tx;
+        pointer.lastFloorTapY = ty;
+
+        bot.targetFloorX = tx;
+        bot.targetFloorY = ty;
+        bot.mode = "wander";
+        bot.scanActive = false;
+        bot.emotion = bot.speedBoost > 1.55 ? "startled" : "curious";
+        bot.emotionTimer = 0.9;
+
+        pings.push({
+          x: tx,
+          y: ty,
+          life: 0.65,
+          maxLife: 0.65,
+          turbo: bot.speedBoost > 1.35
+        });
+
+        if (bot.speedBoost > 1.45) {
+          speakRobot("turbo");
+        } else {
+          speakRobot("question");
+        }
+      } else {
+        bot.targetHeadTilt = (e.clientX - bot.x) * 0.0008;
+        bot.emotion = "curious";
+        bot.emotionTimer = 1.2;
+        playWeirdBuzz();
+      }
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      const prevX = pointer.x;
+      const prevY = pointer.y;
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      const moveDist = Math.hypot(pointer.x - prevX, pointer.y - prevY);
+
+      if (pointer.dragging) {
+        bot.x = Math.max(45, Math.min(width - 45, e.clientX + pointer.grabOffsetX));
+
+        const rawZ = pointer.grabAnchorScreenY - e.clientY;
+        if (rawZ >= 0) {
+          bot.z = Math.min(height * 0.72, rawZ);
+        } else {
+          bot.z = 0;
+          bot.y = Math.max(floorTop + 22, Math.min(floorBottom - 16, bot.y - rawZ * 0.65));
+          pointer.grabAnchorScreenY = e.clientY;
+        }
+
+        const now = performance.now();
+        pointer.history.push({ x: e.clientX, y: e.clientY, t: now });
+        if (pointer.history.length > 5) pointer.history.shift();
+
+        bot.targetFacing = Math.max(-1, Math.min(1, (e.clientX - prevX) * 0.08));
+      } else {
+        const hit = getBotHitCenter();
+        if (Math.hypot(pointer.x - hit.x, pointer.y - hit.y) <= hit.r && moveDist > 1.5 && moveDist < 22) {
+          pointer.petScore += moveDist;
+          if (pointer.petScore > (currentMood === "grumpy" ? 75 : 38)) {
+            pointer.petScore = 0;
+            bot.emotion = "happy";
+            bot.emotionTimer = 1.3;
+            bot.headBob = 4;
+            speakRobot("happy");
+          }
+        }
+      }
+    });
+
+    function releasePointer(e) {
+      if (pointer.dragging) {
+        const heldMs = performance.now() - pointer.downTime;
+        const moved = Math.hypot(pointer.x - pointer.downX, pointer.y - pointer.downY);
+
+        if (heldMs < 200 && moved < 12 && bot.z < 12) {
+          bot.vz = 230;
+          bot.vx = (Math.random() - 0.5) * 90;
+          bot.emotion = currentMood === "grumpy" ? "grumpy" : "startled";
+          bot.emotionTimer = 0.7;
+          playWeirdBuzz();
+        } else if (pointer.history.length >= 2) {
+          const first = pointer.history[0];
+          const last = pointer.history[pointer.history.length - 1];
+          const dt = Math.max((last.t - first.t) / 1000, 0.016);
+          let vx = (last.x - first.x) / dt;
+          let vz = -(last.y - first.y) / dt;
+
+          const maxV = 1250;
+          vx = Math.max(-maxV, Math.min(maxV, vx));
+          vz = Math.max(-maxV, Math.min(maxV, vz));
+          bot.vx = vx;
+          bot.vz = vz;
+        }
+        bot.mode = "idle";
+        bot.modeTimer = 1.8;
+      }
+      pointer.dragging = false;
+      canvas.classList.remove("grabbing");
+      try { canvas.releasePointerCapture(e.pointerId); } catch {}
+    }
+
+    canvas.addEventListener("pointerup", releasePointer);
+    canvas.addEventListener("pointercancel", releasePointer);
+
+    // --- AUTONOMOUS LIVING BEHAVIOR ---
+    function pickAutonomousAction() {
+      const roll = Math.random();
+      bot.scanActive = false;
+      bot.speedBoost = 1.0;
+
+      if (roll < 0.40) {
+        bot.mode = "wander";
+        const spanX = Math.min(300, width * 0.40);
+        const spanY = (floorBottom - floorTop) * 0.45;
+        bot.targetFloorX = Math.max(60, Math.min(width - 60, bot.x + (Math.random() - 0.5) * 2 * spanX));
+        bot.targetFloorY = Math.max(floorTop + 24, Math.min(floorBottom - 16, bot.y + (Math.random() - 0.5) * 2 * spanY));
+        bot.targetHeadTilt = 0;
+        if (Math.random() < 0.55) playServoWhirr(true);
+      } else if (roll < 0.68) {
+        bot.mode = "lookAtUser";
+        bot.modeTimer = 2.2 + Math.random() * 1.8;
+        bot.targetFacing = 0;
+        bot.targetHeadTilt = (Math.random() > 0.5 ? 1 : -1) * (0.14 + Math.random() * 0.08);
+        bot.emotion = currentMood === "grumpy" ? "grumpy" : "curious";
+        bot.emotionTimer = bot.modeTimer;
+        speakRobot("question");
+      } else if (roll < 0.86) {
+        bot.mode = "scanFloor";
+        bot.modeTimer = 2.2 + Math.random() * 1.5;
+        bot.scanActive = true;
+        bot.targetFacing = Math.random() > 0.5 ? 0.72 : -0.72;
+        bot.targetHeadTilt = 0.1 * Math.sign(bot.targetFacing);
+        showOnTV("radar", bot.modeTimer);
+        playWeirdBuzz();
+      } else {
+        bot.mode = "selfCheck";
+        bot.modeTimer = 1.3;
+        bot.headBob = 5;
+        bot.targetHeadTilt = (Math.random() - 0.5) * 0.22;
+        showOnTV(Math.random() > 0.5 ? "static" : "wave", 0.9);
+        playWeirdBuzz();
+      }
+    }
+
+    let dustTimer = 0;
+
+    function update(dt) {
+      const cfg = MOODS[currentMood];
+      bot.chestPhase += dt * 3.2;
+      bot.currentMoveSpeed = 0;
+
+      if (bot.emotionTimer > 0) {
+        bot.emotionTimer -= dt;
+        if (bot.emotionTimer <= 0 && !pointer.dragging) {
+          bot.emotion = currentMood === "grumpy" ? "grumpy" : "normal";
+        }
+      }
+
+      if (bot.screenTimer > 0) {
+        bot.screenTimer -= dt;
+        if (bot.screenTimer <= 0) {
+          bot.screenMode = "face";
+        }
+      }
+
+      if (bot.recoveryPending) {
+        bot.recoveryTimer -= dt;
+        if (bot.recoveryTimer <= 0) {
+          bot.recoveryPending = false;
+          bot.targetHeadTilt = 0;
+          playServoWhirr(true);
+          speakRobot("recover");
+        }
+      }
+
+      bot.blinkTimer -= dt;
+      if (bot.blinkTimer <= 0) {
+        if (!bot.isBlinking) {
+          bot.isBlinking = true;
+          bot.blinkTimer = 0.09;
+        } else {
+          bot.isBlinking = false;
+          bot.blinkTimer = 2.2 + Math.random() * 3.8;
+        }
+      }
+
+      bot.headBobV += (-bot.headBob * 220 - bot.headBobV * 14) * dt;
+      bot.headBob += bot.headBobV * dt;
+
+      const targetAnt = -bot.vx * 0.0012 + (bot.z > 5 ? Math.sin(performance.now() * 0.025) * 0.25 : 0);
+      bot.antennaV += ((targetAnt - bot.antennaAngle) * 140 - bot.antennaV * 9) * dt;
+      bot.antennaAngle += bot.antennaV * dt;
+
+      if (!pointer.dragging) {
+        if (bot.z > 0 || bot.vz > 0) {
+          bot.vz -= 1750 * dt;
+          bot.z += bot.vz * dt;
+          bot.x += bot.vx * dt;
+          bot.vx *= Math.pow(0.985, dt * 60);
+
+          if (bot.x < 50) {
+            bot.x = 50;
+            bot.vx = Math.abs(bot.vx) * 0.5;
+            if (audioCtx) playTone(audioCtx.currentTime, 260, 140, 0.08, 0.06, "triangle", 900);
+          } else if (bot.x > width - 50) {
+            bot.x = width - 50;
+            bot.vx = -Math.abs(bot.vx) * 0.5;
+            if (audioCtx) playTone(audioCtx.currentTime, 260, 140, 0.08, 0.06, "triangle", 900);
+          }
+
+          if (bot.z <= 0) {
+            const impact = Math.abs(bot.vz);
+            bot.z = 0;
+            if (impact > 210) {
+              const intensity = Math.min(1.2, impact / 650);
+              playToolboxCrash(intensity);
+              bot.vz = impact * 0.22;
+              bot.vx *= 0.45;
+              bot.headBob = 11 * intensity;
+              spawnSparks(bot.x, bot.y, 7);
+              spawnScrewsAndBolts(bot.x, bot.y, intensity);
+
+              if (impact > 340) {
+                bot.emotion = "dizzy";
+                bot.emotionTimer = 1.1;
+                showOnTV("bsod", 0.85);
+                bot.recoveryPending = true;
+                bot.recoveryTimer = 0.72;
+                bot.targetHeadTilt = (Math.random() > 0.5 ? 1 : -1) * 0.26;
+              }
+            } else {
+              bot.vz = 0;
+              bot.vx *= 0.5;
+            }
+          }
+        } else {
+          bot.vx *= Math.pow(0.84, dt * 60);
+          bot.x = Math.max(50, Math.min(width - 50, bot.x + bot.vx * dt));
+
+          if (bot.mode === "wander" && bot.targetFloorX !== null) {
+            const dx = bot.targetFloorX - bot.x;
+            const dy = bot.targetFloorY - bot.y;
+            const d = Math.hypot(dx, dy);
+
+            if (d < 8) {
+              bot.targetFloorX = null;
+              bot.targetFloorY = null;
+              bot.speedBoost = 1.0;
+              bot.mode = "idle";
+              bot.modeTimer = cfg.idleWaitMin + Math.random() * (cfg.idleWaitMax - cfg.idleWaitMin);
+              bot.targetFacing *= 0.25;
+            } else {
+              const spd = cfg.speed * bot.speedBoost;
+              bot.currentMoveSpeed = spd;
+              const moveX = (dx / d) * spd;
+              const moveY = (dy / d) * spd * 0.72;
+              bot.x += moveX * dt;
+              bot.y += moveY * dt;
+              bot.treadPhase += (Math.abs(moveX) + Math.abs(moveY)) * dt * 0.14 * (moveX >= 0 ? 1 : -1);
+              bot.targetFacing = Math.max(-1, Math.min(1, (dx / d) * 1.15));
+
+              if (bot.speedBoost > 1.35) {
+                dustTimer -= dt;
+                if (dustTimer <= 0) {
+                  dustTimer = 0.065;
+                  spawnDust(bot.x - bot.facing * 20, bot.y);
+                }
+              }
+            }
+          } else {
+            bot.modeTimer -= dt;
+            if (bot.mode === "scanFloor") {
+              bot.scanAngle = Math.sin(performance.now() * 0.005) * 0.35;
+            }
+            if (bot.mode === "idle") {
+              const cursorShift = Math.max(-0.35, Math.min(0.35, (pointer.x - bot.x) / 360));
+              bot.targetFacing = cursorShift;
+            }
+            if (bot.modeTimer <= 0) {
+              if (bot.mode === "idle") {
+                pickAutonomousAction();
+              } else {
+                bot.mode = "idle";
+                bot.scanActive = false;
+                bot.targetHeadTilt = 0;
+                bot.modeTimer = cfg.idleWaitMin + Math.random() * (cfg.idleWaitMax - cfg.idleWaitMin);
+              }
+            }
+          }
+        }
+      } else {
+        bot.treadPhase += dt * 16;
+      }
+
+      // Update soft scooting sound
+      updateScootSound(bot.currentMoveSpeed);
+
+      const targetDroop = bot.z > 8 ? 0.22 : 0;
+      bot.treadDroop += (targetDroop - bot.treadDroop) * Math.min(1, dt * 12);
+
+      bot.facing += (bot.targetFacing - bot.facing) * Math.min(1, dt * 6.5);
+      const targetLean = bot.mode === "wander" ? bot.facing * (0.06 + (bot.speedBoost - 1) * 0.055) : 0;
+      bot.bodyLean += (targetLean - bot.bodyLean) * Math.min(1, dt * 8);
+      bot.headTilt += (bot.targetHeadTilt - bot.headTilt) * Math.min(1, dt * 8);
+
+      const tNow = performance.now() * 0.001;
+      let targetArmL = 0.22, targetArmR = 0.22;
+      if (bot.z > 10) {
+        targetArmL = -0.8 + Math.sin(tNow * 18) * 0.65;
+        targetArmR = -0.8 - Math.sin(tNow * 18) * 0.65;
+      } else if (bot.emotion === "happy") {
+        targetArmL = -0.45 + Math.sin(tNow * 8) * 0.15;
+        targetArmR = -0.45 - Math.sin(tNow * 8) * 0.15;
+      } else if (bot.mode === "selfCheck") {
+        targetArmR = -0.95;
+      } else if (currentMood === "grumpy") {
+        targetArmL = 0.45;
+        targetArmR = 0.45;
+      }
+      bot.armAngleL += (targetArmL - bot.armAngleL) * Math.min(1, dt * 12);
+      bot.armAngleR += (targetArmR - bot.armAngleR) * Math.min(1, dt * 12);
+
+      const hit = getBotHitCenter();
+      let targetLookX = 0, targetLookY = 0;
+      if (bot.mode === "lookAtUser") {
+        targetLookX = 0;
+        targetLookY = -0.5;
+      } else if (bot.mode === "scanFloor") {
+        targetLookX = Math.sin(tNow * 5) * 4.5;
+        targetLookY = 4.5;
+      } else if (bot.targetFloorX !== null) {
+        targetLookX = Math.max(-5, Math.min(5, (bot.targetFloorX - bot.x) * 0.05));
+        targetLookY = Math.max(-3, Math.min(4, (bot.targetFloorY - bot.y) * 0.05));
+      } else {
+        const dx = pointer.x - hit.x;
+        const dy = pointer.y - hit.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1) {
+          const factor = Math.min(1, dist / 160);
+          targetLookX = (dx / dist) * 5.2 * factor;
+          targetLookY = (dy / dist) * 4.2 * factor;
+        }
+      }
+      bot.lookX += (targetLookX - bot.lookX) * Math.min(1, dt * 12);
+      bot.lookY += (targetLookY - bot.lookY) * Math.min(1, dt * 12);
+
+      // Update effects & hardware debris
+      for (let i = pings.length - 1; i >= 0; i--) {
+        pings[i].life -= dt;
+        if (pings[i].life <= 0) pings.splice(i, 1);
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        sp.vy += 450 * dt;
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.life -= dt;
+        if (sp.life <= 0) sparks.splice(i, 1);
+      }
+      for (let i = dustPuffs.length - 1; i >= 0; i--) {
+        const d = dustPuffs[i];
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.r += 10 * dt;
+        d.life -= dt;
+        if (d.life <= 0) dustPuffs.splice(i, 1);
+      }
+      for (let i = hardwareDebris.length - 1; i >= 0; i--) {
+        const d = hardwareDebris[i];
+        d.life -= dt;
+        if (d.life <= 0) {
+          hardwareDebris.splice(i, 1);
+          continue;
+        }
+        if (d.z > 0 || d.vz !== 0) {
+          d.vz -= 1300 * dt;
+          d.z += d.vz * dt;
+          d.x += d.vx * dt;
+          d.y = Math.max(floorTop + 6, Math.min(floorBottom - 4, d.y + d.vy * dt));
+          d.rot += d.vRot * dt;
+
+          if (d.z <= 0) {
+            d.z = 0;
+            if (Math.abs(d.vz) > 75) {
+              d.vz = Math.abs(d.vz) * 0.34;
+              d.vx *= 0.6;
+              d.vy *= 0.6;
+              d.vRot *= 0.45;
+            } else {
+              d.vz = 0;
+              d.vx = 0;
+              d.vy = 0;
+              d.vRot = 0;
+            }
+          }
+        }
+      }
+    }
+
+    // --- DRAWING ---
+    function roundRectPath(x, y, w, h, r) {
+      const rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.lineTo(x + w - rr, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+      ctx.lineTo(x + w, y + h - rr);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      ctx.lineTo(x + rr, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+      ctx.lineTo(x, y + rr);
+      ctx.quadraticCurveTo(x, y, x + rr, y);
+      ctx.closePath();
+    }
+
+    function draw3DBox(cx, cy, w, h, r, facing, depthPx, gradFront, hasVents = false) {
+      const turn = Math.max(-1, Math.min(1, facing));
+      const absTurn = Math.abs(turn);
+      const shiftX = turn * (depthPx * 0.5);
+      const frontW = w * (1 - absTurn * 0.14);
+      const sideW = absTurn * depthPx;
+
+      if (sideW > 0.8) {
+        ctx.fillStyle = "#1a2230";
+        ctx.strokeStyle = "#0b0f17";
+        ctx.lineWidth = 1.4;
+        if (turn > 0) {
+          const sx = cx + shiftX - frontW * 0.5 - sideW;
+          roundRectPath(sx, cy - h * 0.5, sideW + r, h, r * 0.7);
+          ctx.fill();
+          ctx.stroke();
+          if (hasVents && sideW > 5) {
+            ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+            ctx.lineWidth = 1.2;
+            for (let vy = cy - h * 0.22; vy <= cy + h * 0.22; vy += 5) {
+              ctx.beginPath();
+              ctx.moveTo(sx + 3, vy);
+              ctx.lineTo(sx + sideW - 1, vy);
+              ctx.stroke();
+            }
+          }
+        } else {
+          const sx = cx + shiftX + frontW * 0.5 - r;
+          roundRectPath(sx, cy - h * 0.5, sideW + r, h, r * 0.7);
+          ctx.fill();
+          ctx.stroke();
+          if (hasVents && sideW > 5) {
+            ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+            ctx.lineWidth = 1.2;
+            for (let vy = cy - h * 0.22; vy <= cy + h * 0.22; vy += 5) {
+              ctx.beginPath();
+              ctx.moveTo(sx + r + 1, vy);
+              ctx.lineTo(sx + r + sideW - 3, vy);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      ctx.fillStyle = gradFront;
+      roundRectPath(cx + shiftX - frontW * 0.5, cy - h * 0.5, frontW, h, r);
+      ctx.fill();
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      return { frontX: cx + shiftX, frontW };
+    }
+
+    function drawEnvironment() {
+      const wallGrad = ctx.createLinearGradient(0, 0, 0, floorTop);
+      wallGrad.addColorStop(0, "#0b0e14");
+      wallGrad.addColorStop(1, "#171c26");
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(0, 0, width, floorTop);
+
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.03)";
+      ctx.lineWidth = 1;
+      for (let x = 80; x < width; x += 140) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, floorTop);
+        ctx.stroke();
+      }
+
+      const glow = ctx.createRadialGradient(width * 0.5, floorTop * 0.55, 20, width * 0.5, floorTop, width * 0.65);
+      glow.addColorStop(0, "rgba(148, 163, 184, 0.08)");
+      glow.addColorStop(1, "rgba(15, 18, 24, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, width, height);
+
+      const floorGrad = ctx.createLinearGradient(0, floorTop, 0, height);
+      floorGrad.addColorStop(0, "#141923");
+      floorGrad.addColorStop(1, "#1e2533");
+      ctx.fillStyle = floorGrad;
+      ctx.fillRect(0, floorTop, width, height - floorTop);
+
+      ctx.fillStyle = "#262f3f";
+      ctx.fillRect(0, floorTop - 6, width, 6);
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      ctx.fillRect(0, floorTop - 6, width, 1);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, floorTop, width, height - floorTop);
+      ctx.clip();
+
+      const vpX = width * 0.5;
+      const vpY = height * 0.06;
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.075)";
+      ctx.lineWidth = 1;
+
+      const cols = 14;
+      for (let i = -cols; i <= cols; i++) {
+        const bottomX = vpX + i * (width / 10);
+        ctx.beginPath();
+        ctx.moveTo(vpX, vpY);
+        ctx.lineTo(bottomX, height + 40);
+        ctx.stroke();
+      }
+
+      const rows = 8;
+      for (let r = 1; r <= rows; r++) {
+        const t = r / rows;
+        const y = floorTop + Math.pow(t, 1.55) * (height - floorTop);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      for (const p of pings) {
+        const prog = 1 - p.life / p.maxLife;
+        ctx.strokeStyle = p.turbo
+          ? `rgba(52, 211, 153, ${0.85 * (1 - prog)})`
+          : `rgba(56, 189, 248, ${0.7 * (1 - prog)})`;
+        ctx.lineWidth = p.turbo ? 2.5 : 2;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, 8 + prog * 30, (8 + prog * 30) * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        if (p.turbo) {
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, 4 + prog * 18, (4 + prog * 18) * 0.42, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      for (const d of dustPuffs) {
+        ctx.fillStyle = `rgba(148, 163, 184, ${0.28 * (d.life / d.maxLife)})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawSingleDebris(d) {
+      const alpha = Math.min(1, d.life / 0.45);
+      const scale = getDepthScale(d.y);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Tiny floor shadow beneath airborne screw/bolt
+      const shadowScale = Math.max(0.35, 1 - d.z / 200);
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.38 * shadowScale})`;
+      ctx.beginPath();
+      ctx.ellipse(d.x, d.y + 2, 5 * scale * shadowScale, 2 * scale * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.translate(d.x, d.y - d.z);
+      ctx.rotate(d.rot);
+      ctx.scale(scale, scale);
+
+      if (d.type === "screw") {
+        // Slotted screw
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillRect(-1.5, -3, 3, 9);
+        ctx.fillStyle = "#e2e8f0";
+        ctx.beginPath();
+        ctx.arc(0, -4, 3.6, Math.PI, 0);
+        ctx.fill();
+        ctx.strokeStyle = "#334155";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-2, -4);
+        ctx.lineTo(2, -4);
+        ctx.stroke();
+      } else if (d.type === "bolt") {
+        // Hex bolt
+        ctx.fillStyle = "#64748b";
+        ctx.fillRect(-2, -2, 4, 8);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillRect(-3.8, -5, 7.6, 3.5);
+        ctx.strokeStyle = "#1e293b";
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(-3.8, -5, 7.6, 3.5);
+      } else {
+        // Hex nut
+        ctx.fillStyle = "#cbd5e1";
+        ctx.strokeStyle = "#334155";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const px = Math.cos(a) * 4;
+          const py = Math.sin(a) * 4;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function drawJohnny5Tread(cx, cy, facing, phase, droop, isFar) {
+      const turn = Math.abs(facing);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(droop);
+
+      if (isFar) ctx.globalAlpha = 0.78;
+
+      const halfSpread = 2.5 + turn * 15.5;
+      const topX = facing * 3.5;
+      const topY = -20 - turn * 2;
+      const botY = -5;
+
+      const pts = [
+        { x: topX, y: topY },
+        { x: -halfSpread, y: botY },
+        { x: halfSpread, y: botY }
+      ];
+
+      const traceTrack = () => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        ctx.lineTo(pts[1].x, pts[1].y);
+        ctx.lineTo(pts[2].x, pts[2].y);
+        ctx.closePath();
+      };
+
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      traceTrack();
+      ctx.lineWidth = 15;
+      ctx.strokeStyle = "#0e121a";
+      ctx.stroke();
+
+      traceTrack();
+      ctx.lineWidth = 11.5;
+      ctx.strokeStyle = "#263042";
+      ctx.stroke();
+
+      traceTrack();
+      ctx.fillStyle = "#161c26";
+      ctx.fill();
+
+      if (turn < 0.45) {
+        ctx.fillStyle = "#475569";
+        for (let s = 0; s < 4; s++) {
+          const offset = (((phase * 2.5 + s * 5) % 20) + 20) % 20;
+          ctx.fillRect(-halfSpread - 5, -24 + offset, (halfSpread + 5) * 2, 2.2);
+        }
+      } else {
+        ctx.fillStyle = "#64748b";
+        for (let i = 0; i < 6; i++) {
+          const t = (((i / 6) + phase * 0.08) % 1 + 1) % 1;
+          const bx = -halfSpread + t * (halfSpread * 2);
+          ctx.fillRect(bx - 1.5, botY + 5, 3, 2.5);
+        }
+      }
+
+      const wheelR = turn > 0.25 ? [5.4, 4.8, 4.8] : [4.6, 4.0, 4.0];
+      pts.forEach((p, idx) => {
+        const r = wheelR[idx];
+        const wg = ctx.createRadialGradient(p.x - 1.5, p.y - 1.5, 0.8, p.x, p.y, r);
+        wg.addColorStop(0, "#f8fafc");
+        wg.addColorStop(0.55, "#94a3b8");
+        wg.addColorStop(1, "#334155");
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (turn > 0.22) {
+          ctx.strokeStyle = "#0f172a";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(p.x + Math.cos(phase) * r * 0.72, p.y + Math.sin(phase) * r * 0.72);
+          ctx.lineTo(p.x - Math.cos(phase) * r * 0.72, p.y - Math.sin(phase) * r * 0.72);
+          ctx.stroke();
+        }
+      });
+
+      ctx.restore();
+    }
+
+    function drawArm(x, y, angle, side, isFar) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle * side);
+      if (isFar) ctx.globalAlpha = 0.75;
+
+      ctx.fillStyle = "#475569";
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      const armGrad = ctx.createLinearGradient(-4, 0, 4, 0);
+      armGrad.addColorStop(0, "#cbd5e1");
+      armGrad.addColorStop(1, "#475569");
+      ctx.fillStyle = armGrad;
+      roundRectPath(-3.2, 2, 6.4, 17, 3);
+      ctx.fill();
+
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(0, 22, 5, 0.25 * Math.PI, 1.75 * Math.PI);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawTVScreenContent(sx, sy, sw, sh, cfg) {
+      ctx.save();
+      roundRectPath(sx - sw * 0.5, sy - sh * 0.5, sw, sh, 4);
+      ctx.clip();
+
+      const activeMode = tvOverride !== "auto" ? tvOverride : bot.screenMode;
+      const tNow = performance.now() * 0.001;
+
+      if (activeMode === "bsod") {
+        ctx.fillStyle = "#1d4ed8";
+        ctx.fillRect(sx - sw * 0.5, sy - sh * 0.5, sw, sh);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 11px monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(":(", sx - sw * 0.5 + 5, sy - 4);
+        ctx.font = "6px monospace";
+        ctx.fillText("TOOLBOX_DROP", sx - sw * 0.5 + 5, sy + 6);
+        ctx.fillText("REBOOTING...", sx - sw * 0.5 + 5, sy + 13);
+      } else if (activeMode === "radar") {
+        ctx.fillStyle = "#04120e";
+        ctx.fillRect(sx - sw * 0.5, sy - sh * 0.5, sw, sh);
+        ctx.strokeStyle = "rgba(52, 211, 153, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 10, 0, Math.PI * 2);
+        ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const sweep = tNow * 4.5;
+        ctx.strokeStyle = "#34d399";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(sweep) * 12, sy + Math.sin(sweep) * 12);
+        ctx.stroke();
+
+        ctx.fillStyle = "#a7f3d0";
+        ctx.beginPath();
+        ctx.arc(sx + 5, sy - 4, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (activeMode === "wave") {
+        ctx.fillStyle = "#070b12";
+        ctx.fillRect(sx - sw * 0.5, sy - sh * 0.5, sw, sh);
+        ctx.fillStyle = cfg.led;
+        const bars = 7;
+        const bw = (sw - 10) / bars;
+        for (let i = 0; i < bars; i++) {
+          const h = 4 + Math.abs(Math.sin(tNow * 8 + i * 1.1)) * (sh - 10);
+          ctx.fillRect(sx - sw * 0.5 + 5 + i * bw, sy - h * 0.5, bw - 2, h);
+        }
+      } else if (activeMode === "static") {
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(sx - sw * 0.5, sy - sh * 0.5, sw, sh);
+        for (let i = 0; i < 24; i++) {
+          ctx.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,0.65)" : "rgba(148,163,184,0.35)";
+          const rx = sx - sw * 0.5 + Math.random() * sw;
+          const ry = sy - sh * 0.5 + Math.random() * sh;
+          ctx.fillRect(rx, ry, 4 + Math.random() * 6, 1.5);
+        }
+      } else if (activeMode === "msg") {
+        ctx.fillStyle = "#061018";
+        ctx.fillRect(sx - sw * 0.5, sy - sh * 0.5, sw, sh);
+        ctx.fillStyle = cfg.led;
+        ctx.font = "bold 8px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(bot.screenText, sx, sy);
+      } else {
+        ctx.fillStyle = "#070b12";
+        ctx.fillRect(sx - sw * 0.5, sy - sh * 0.5, sw, sh);
+
+        const fx = sx + bot.lookX * 0.8;
+        const fy = sy + bot.lookY * 0.6;
+        const eyeDist = Math.min(12, sw * 0.25);
+
+        ctx.strokeStyle = cfg.led;
+        ctx.fillStyle = cfg.led;
+        ctx.lineCap = "round";
+
+        for (const side of [-1, 1]) {
+          const ex = fx + side * eyeDist;
+          const ey = fy - 2;
+
+          if (bot.emotion === "happy") {
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.arc(ex, ey + 2, 4.5, Math.PI * 1.15, Math.PI * 1.85);
+            ctx.stroke();
+          } else if (bot.emotion === "dizzy") {
+            ctx.strokeStyle = "#f43f5e";
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(ex - 3.5, ey - 3.5); ctx.lineTo(ex + 3.5, ey + 3.5);
+            ctx.moveTo(ex + 3.5, ey - 3.5); ctx.lineTo(ex - 3.5, ey + 3.5);
+            ctx.stroke();
+            ctx.strokeStyle = cfg.led;
+          } else if (bot.isBlinking) {
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(ex - 4.5, ey);
+            ctx.lineTo(ex + 4.5, ey);
+            ctx.stroke();
+          } else {
+            const ew = bot.emotion === "startled" ? 6.5 : 5.5;
+            const eh = bot.emotion === "startled" ? 7.5 : 6.5;
+
+            ctx.fillStyle = cfg.ledGlow;
+            roundRectPath(ex - ew * 0.7, ey - eh * 0.7, ew * 1.4, eh * 1.4, 3);
+            ctx.fill();
+
+            ctx.fillStyle = cfg.led;
+            roundRectPath(ex - ew * 0.5, ey - eh * 0.5, ew, eh, 2.5);
+            ctx.fill();
+
+            if (currentMood === "grumpy" || bot.emotion === "grumpy") {
+              ctx.fillStyle = "#070b12";
+              ctx.beginPath();
+              if (side === -1) {
+                ctx.moveTo(ex - 6, ey - 6); ctx.lineTo(ex + 6, ey - 6); ctx.lineTo(ex + 6, ey);
+              } else {
+                ctx.moveTo(ex - 6, ey - 6); ctx.lineTo(ex + 6, ey - 6); ctx.lineTo(ex - 6, ey);
+              }
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+        }
+
+        ctx.lineWidth = 2;
+        if (bot.emotion === "startled") {
+          ctx.beginPath();
+          ctx.arc(fx, fy + 8, 2.8, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (bot.emotion === "happy") {
+          ctx.beginPath();
+          ctx.arc(fx, fy + 6, 4.5, 0.15 * Math.PI, 0.85 * Math.PI);
+          ctx.stroke();
+        } else if (currentMood === "grumpy") {
+          ctx.beginPath();
+          ctx.moveTo(fx - 5, fy + 8);
+          ctx.lineTo(fx + 5, fy + 8);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(fx, fy + 6.5, 3.2, 0.2 * Math.PI, 0.8 * Math.PI);
+          ctx.stroke();
+        }
+      }
+
+      ctx.fillStyle = "rgba(0, 0, 0, 0.16)";
+      for (let syLine = sy - sh * 0.5; syLine < sy + sh * 0.5; syLine += 3) {
+        ctx.fillRect(sx - sw * 0.5, syLine, sw, 1);
+      }
+      ctx.fillStyle = "rgba(255, 255, 255, 0.11)";
+      ctx.beginPath();
+      ctx.moveTo(sx - sw * 0.5, sy - sh * 0.5);
+      ctx.lineTo(sx + sw * 0.15, sy - sh * 0.5);
+      ctx.lineTo(sx - sw * 0.2, sy + sh * 0.5);
+      ctx.lineTo(sx - sw * 0.5, sy + sh * 0.5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawRobot() {
+      const cfg = MOODS[currentMood];
+      const scale = getDepthScale(bot.y);
+
+      const shadowShrink = Math.max(0.28, 1 - bot.z / 380);
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.48 * shadowShrink})`;
+      ctx.beginPath();
+      ctx.ellipse(bot.x, bot.y + 4 * scale, (38 + Math.abs(bot.facing) * 8) * scale * shadowShrink, 11 * scale * shadowShrink, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (bot.scanActive && bot.z < 5) {
+        ctx.save();
+        const beamGrad = ctx.createLinearGradient(bot.x, bot.y - 50 * scale, bot.x, bot.y + 40 * scale);
+        beamGrad.addColorStop(0, cfg.ledGlow);
+        beamGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(bot.x + bot.facing * 12 * scale, bot.y - 64 * scale);
+        const spread = 46 * scale;
+        const aimX = bot.x + (bot.facing * 52 + bot.scanAngle * 60) * scale;
+        ctx.lineTo(aimX - spread, bot.y + 28 * scale);
+        ctx.lineTo(aimX + spread, bot.y + 28 * scale);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(bot.x, bot.y - bot.z);
+      ctx.scale(scale, scale);
+
+      const turn = Math.abs(bot.facing);
+      const facingRight = bot.facing >= 0;
+
+      const leftTreadX = facingRight
+        ? -26 * (1 - turn) + 6 * turn
+        : -26 * (1 - turn) + 2 * turn;
+      const rightTreadX = facingRight
+        ? 26 * (1 - turn) - 2 * turn
+        : 26 * (1 - turn) - 6 * turn;
+
+      const leftTreadY = facingRight ? (-2 - 6 * turn) : (-2 + 2 * turn);
+      const rightTreadY = facingRight ? (-2 + 2 * turn) : (-2 - 6 * turn);
+
+      if (facingRight) {
+        drawJohnny5Tread(leftTreadX, leftTreadY, bot.facing, bot.treadPhase, -bot.treadDroop, turn > 0.2);
+      } else {
+        drawJohnny5Tread(rightTreadX, rightTreadY, bot.facing, bot.treadPhase, bot.treadDroop, turn > 0.2);
+      }
+
+      const bodyY = -36 + bot.headBob * 0.5;
+      ctx.save();
+      ctx.translate(bot.facing * 4, bodyY);
+      ctx.rotate(bot.bodyLean);
+
+      const leftArmX = facingRight ? -24 * (1 - turn) - 2 * turn : -24 * (1 - turn) + 4 * turn;
+      const rightArmX = facingRight ? 24 * (1 - turn) - 4 * turn : 24 * (1 - turn) + 2 * turn;
+
+      if (facingRight) drawArm(leftArmX, 2, bot.armAngleL, -1, turn > 0.25);
+      else drawArm(rightArmX, 2, bot.armAngleR, 1, turn > 0.25);
+
+      const chassisGrad = ctx.createLinearGradient(-22, -16, 22, 16);
+      chassisGrad.addColorStop(0, "#cbd5e1");
+      chassisGrad.addColorStop(0.32, "#64748b");
+      chassisGrad.addColorStop(0.8, "#334155");
+      chassisGrad.addColorStop(1, "#1e293b");
+
+      const torsoFront = draw3DBox(0, 0, 44, 32, 8, bot.facing, 16, chassisGrad, true);
+
+      const cw = 26 * (1 - turn * 0.18);
+      ctx.fillStyle = "#0f141c";
+      roundRectPath(torsoFront.frontX - cw * 0.5, -7, cw, 16, 3.5);
+      ctx.fill();
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      const pulse = 0.65 + Math.sin(bot.chestPhase) * 0.35;
+      ctx.fillStyle = cfg.led;
+      ctx.globalAlpha = pulse;
+      for (let b = 0; b < 3; b++) {
+        const bx = torsoFront.frontX - cw * 0.32 + b * (cw * 0.26);
+        roundRectPath(bx, -2.5, Math.max(2.5, cw * 0.16), 7, 1.2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      const neckX = bot.facing * 4;
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(neckX - 5, -26 + bot.headBob * 0.4, 10, 12);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(neckX - 2.5, -26 + bot.headBob * 0.4, 2, 12);
+
+      ctx.save();
+      ctx.translate(bot.facing * 6, -42 + bot.headBob);
+      ctx.rotate(bot.headTilt);
+
+      ctx.save();
+      ctx.translate(bot.facing * 4 + 12 * (1 - turn * 0.5), -20);
+      ctx.rotate(bot.antennaAngle);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -15);
+      ctx.stroke();
+      ctx.fillStyle = cfg.led;
+      ctx.beginPath();
+      ctx.arc(0, -16, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const tvGrad = ctx.createLinearGradient(-28, -22, 28, 22);
+      tvGrad.addColorStop(0, "#f1f5f9");
+      tvGrad.addColorStop(0.35, "#94a3b8");
+      tvGrad.addColorStop(0.85, "#475569");
+      tvGrad.addColorStop(1, "#1e293b");
+
+      const tvFront = draw3DBox(0, 0, 58, 42, 9, bot.facing, 20, tvGrad, true);
+
+      const sw = tvFront.frontW - 11;
+      const sh = 29;
+      drawTVScreenContent(tvFront.frontX, -1, sw, sh, cfg);
+
+      ctx.fillStyle = cfg.led;
+      ctx.beginPath();
+      ctx.arc(tvFront.frontX + tvFront.frontW * 0.34, 17, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      if (facingRight) drawArm(rightArmX, 2, bot.armAngleR, 1, false);
+      else drawArm(leftArmX, 2, bot.armAngleL, -1, false);
+
+      ctx.restore();
+
+      if (facingRight) {
+        drawJohnny5Tread(rightTreadX, rightTreadY, bot.facing, bot.treadPhase, bot.treadDroop, false);
+      } else {
+        drawJohnny5Tread(leftTreadX, leftTreadY, bot.facing, bot.treadPhase, -bot.treadDroop, false);
+      }
+
+      ctx.restore();
+    }
+
+    function drawSparks() {
+      for (const sp of sparks) {
+        ctx.fillStyle = `rgba(250, 204, 21, ${sp.life / sp.maxLife})`;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.033);
+      lastTime = now;
+
+      update(dt);
+      ctx.clearRect(0, 0, width, height);
+      drawEnvironment();
+
+      // 2.5D depth sorting: draw screws behind bot first, bot second, screws in front last!
+      for (const d of hardwareDebris) {
+        if (d.y <= bot.y) drawSingleDebris(d);
+      }
+      drawRobot();
+      for (const d of hardwareDebris) {
+        if (d.y > bot.y) drawSingleDebris(d);
+      }
+
+      drawSparks();
+
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
