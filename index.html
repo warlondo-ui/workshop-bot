@@ -1,3 +1,9 @@
+Yes, I understand! Here is the complete updated HTML file with both new **Silly** mode actions added:
+
+1. **Head Tap (`headTap`)**: He pops his head off, taps it sideways on the ground twice to knock the dust off (with clinks and dust puffs), and puts it back on.
+2. **Long Neck (`longNeck`)**: His neck extends way up into the air, he looks around left and right, and then retracts back down.
+
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -158,6 +164,25 @@
       tone(t, 1180, 920, 0.032, 0.045, "sine", 2400);
       tone(t, 240, 145, 0.048, 0.065, "sine", 650);
     }
+    function playLaser() {
+      if (!audioReady()) return;
+      const t = audioCtx.currentTime;
+      tone(t, 1150, 170, 0.14, 0.045, "sawtooth", 2400);
+      tone(t, 780, 130, 0.12, 0.03, "triangle", 1800);
+    }
+    function playCannonDeploy() {
+      if (!audioReady()) return;
+      const t = audioCtx.currentTime;
+      tone(t, 140, 58, 0.16, 0.09, "sawtooth", 420);
+      tone(t + 0.06, 420, 260, 0.12, 0.05, "triangle", 1400);
+    }
+    function playDogYelp() {
+      if (!audioReady()) return;
+      const t = audioCtx.currentTime;
+      for (let i = 0; i < 4; i++) {
+        tone(t + i * 0.13, 760 - i * 45, 360 - i * 25, 0.095, 0.048, "triangle", 1900);
+      }
+    }
     const playPong = (h) => audioReady() && tone(audioCtx.currentTime, h ? 480 : 340, h ? 460 : 320, 0.045, 0.014, "sine", 1400);
     const playWhoosh = () => audioReady() && tone(audioCtx.currentTime, 320, 120, 0.09, 0.028, "triangle", 700);
     const playWhirr = (u = true) => audioReady() && tone(audioCtx.currentTime, u ? 160 : 310, u ? 320 : 150, 0.16, 0.028, "sawtooth", 620);
@@ -256,16 +281,19 @@
       treadPhase: 0, droop: 0, headTilt: 0, tHeadTilt: 0, headBob: 0, headBobV: 0, armL: 0.22, armR: 0.22, tapReach: 0, ant: 0, antV: 0,
       lookX: 0, lookY: 0, blinkT: 2.8, blinking: false, chestP: 0, scanActive: false, scanAng: 0,
       searchStg: "", searchT: 0, searchP: 0, spotX: width / 2, spotY: height * 0.72, mode: "idle", modeT: 1.4, lastAct: "",
-      tapStg: "", tapT: 0, snzStg: "", snzT: 0, bugStg: "", bugT: 0, boltStg: "", boltT: 0, boltX: 0, boltY: 0, boltZ: 0,
+      tapStg: "", tapT: 0, snzStg: "", snzT: 0, bugStg: "", bugT: 0, laserCD: 0, boltStg: "", boltT: 0, boltX: 0, boltY: 0, boltZ: 0,
       strStg: "", strT: 0, whlStg: "", whlT: 0, slkStg: "", slkT: 0, slkSide: 1, wlfStg: "", wlfT: 0,
-      romanceStg: "", romanceT: 0, sillyStg: "", sillyT: 0, sillyDir: 1, zgStg: "", zgT: 0, jetEmitT: 0, jetVx: 0, jetVz: 0,
+      romanceStg: "", romanceT: 0, sillyStg: "", sillyT: 0, sillyDir: 1,
+      headTapStg: "", headTapT: 0, headOffX: 0, headOffY: 0, headOffRot: 0,
+      neckStg: "", neckT: 0,
+      zgStg: "", zgT: 0, jetEmitT: 0, jetVx: 0, jetVz: 0,
       danceT: 0, lastBeat: -1, napT: 0, snoreT: 2.5, inactivity: 0, emotion: "normal", emoT: 0,
       scrMode: "face", scrT: 0, scrTxt: "SYSTEM OK", mouthTalk: 0, mumbleT: 2.0, tx: null, ty: null,
       boost: 1.0, moveSpd: 0, recPending: false, recT: 0, tiltSliding: false
     };
     const dvd = { u: 0.35, v: 0.4, vu: 0.42, vv: 0.55, c: 0 }, pong = { u: 0.5, v: 0.5, vu: 0.72, vv: 0.48, pL: 0.5, pR: 0.5 };
-    const bug = { active: false, esc: false, x: 0, y: 0, z: 30, vx: 0, vy: 0, vz: 0, p: 0, life: 0 }, wolf = { active: false, ret: false, side: -1, peek: 0, y: height * 0.55 };
-    const pings = [], ripples = [], sparks = [], dust = [], debris = [];
+    const bug = { active: false, esc: false, x: 0, y: 0, z: 30, vx: 0, vy: 0, vz: 0, p: 0, life: 0 }, wolf = { active: false, ret: false, scared: false, side: -1, peek: 0, y: height * 0.55 };
+    const pings = [], ripples = [], sparks = [], dust = [], debris = [], lasers = [];
     let deck = [];
 
     const depthScale = (y) => 0.70 + Math.pow(clamp((y - floorTop) / Math.max(1, floorBottom - floorTop), 0, 1), 1.15) * 0.62;
@@ -303,8 +331,9 @@
     }
     function clearActions() {
       if (["spot", "reach", "examine"].includes(bot.boltStg)) tossBolt(bot.boltX, bot.boltY, bot.boltZ, (Math.random() - 0.5) * 60, 0, 80);
-      bot.tapStg = bot.snzStg = bot.bugStg = bot.boltStg = bot.strStg = bot.whlStg = bot.slkStg = bot.searchStg = bot.wlfStg = bot.romanceStg = bot.sillyStg = bot.zgStg = "";
+      bot.tapStg = bot.snzStg = bot.bugStg = bot.boltStg = bot.strStg = bot.whlStg = bot.slkStg = bot.searchStg = bot.wlfStg = bot.romanceStg = bot.sillyStg = bot.headTapStg = bot.neckStg = bot.zgStg = "";
       bot.tNeck = 0; bot.tWheelie = 0; bot.scanActive = false; bot.jetEmitT = 0;
+      bot.headOffX = bot.headOffY = bot.headOffRot = 0;
       if (bug.active && !bug.esc) escapeBug(); if (wolf.active) wolf.ret = true;
     }
 
@@ -405,7 +434,13 @@
     canvas.addEventListener("pointerup", releasePtr); canvas.addEventListener("pointercancel", releasePtr);
 
     // --- AUTONOMOUS ACTIONS ---
-    function startWolf() { wolf.active = true; wolf.ret = false; wolf.side = bot.x >= width * 0.5 ? -1 : 1; wolf.peek = 0; wolf.y = clamp(bot.y - 44, floorTop - 12, floorBottom - 56); bot.mode = "wolfPeek"; bot.wlfStg = "peek"; bot.wlfT = 0.68; playWolfGrowl(); }
+    function startWolf() {
+      wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.side = bot.x >= width * 0.5 ? -1 : 1; wolf.peek = 0; wolf.y = clamp(bot.y - 44, floorTop - 12, floorBottom - 56);
+      bot.mode = "wolfPeek";
+      if (currentMood === "grumpy") { bot.wlfStg = "angryApproach"; bot.wlfT = 1.4; bot.emotion = "grumpy"; bot.emoT = 4.5; }
+      else { bot.wlfStg = "peek"; bot.wlfT = 0.68; }
+      playWolfGrowl();
+    }
     function startSearch() { bot.mode = "searchGround"; bot.searchStg = "sweep1"; bot.searchT = 1.9; bot.searchP = Math.random() * 6.28; bot.scanActive = true; bot.emotion = "curious"; bot.emoT = 6; bot.headBob = 3; speakMumble(); }
     function startTapGlass() { bot.mode = "tapGlass"; bot.tapStg = "approach"; bot.tx = clamp(width * 0.5 + (Math.random() - 0.5) * Math.min(220, width * 0.35), 90, width - 90); bot.ty = floorBottom - 6; bot.tHeadTilt = 0; bot.emotion = "curious"; bot.emoT = 3.2; }
     function startSneeze() { bot.mode = "sneeze"; bot.snzStg = "windup"; bot.snzT = 1.05; bot.emotion = "sneezeWindup"; bot.emoT = 1.2; bot.tHeadTilt = -0.18; playSneeze(true); }
@@ -418,11 +453,13 @@
     function startMusic() { bot.mode = "musicSway"; bot.modeT = 5.2 + Math.random() * 2; bot.danceT = 0; bot.lastBeat = -1; bot.emotion = "happy"; bot.emoT = bot.modeT; showTV("music", bot.modeT); }
     function startRomance() { bot.mode = "romance"; bot.romanceStg = "watch"; bot.romanceT = 3.2 + Math.random() * 1.4; bot.tFacing = 0; bot.tHeadTilt = 0.12; showTV("romance", bot.romanceT + 0.5); playAmbient(); }
     function startSillyHop() { bot.mode = "sillyHop"; bot.sillyStg = "run"; bot.sillyT = 2.6 + Math.random() * 1.2; bot.sillyDir = Math.random() > 0.5 ? 1 : -1; bot.emotion = "happy"; bot.emoT = bot.sillyT + 2.2; speakRobot("talk"); }
+    function startHeadTap() { bot.mode = "headTap"; bot.headTapStg = "popOff"; bot.headTapT = 0.45; bot.tFacing = 0; bot.emotion = "happy"; bot.emoT = 3.5; speakRobot("pickup"); }
+    function startLongNeck() { bot.mode = "longNeck"; bot.neckStg = "extend"; bot.neckT = 0.75; bot.tNeck = 58; bot.tFacing = 0; bot.emotion = "curious"; bot.emoT = 3.6; playStretch(true); }
     function startNap() { bot.mode = "nap"; clearActions(); bot.tFacing = 0; bot.tHeadTilt = 0.08; bot.headBob = 6; bot.napT = 10 + Math.random() * 5; bot.snoreT = 1.8; showTV("dvd", 0); playAmbient(); }
 
     function refillDeck() {
       const b = ["wander", "lookAtUser", "scanFloor", "searchGround", "selfCheck", "tapGlass", "sneeze", "huntBug", "pong", "inspectBolt", "stretch", "wheelie", "wolfPeek", "romance"];
-      if (currentMood === "grumpy") b.push("cornerSulk"); else if (currentMood === "cozy") b.push("musicSway"); else b.push("wheelie", "musicSway", "sillyHop");
+      if (currentMood === "grumpy") b.push("cornerSulk"); else if (currentMood === "cozy") b.push("musicSway"); else b.push("wheelie", "musicSway", "sillyHop", "headTap", "longNeck");
       for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; }
       if (b.length > 1 && b[b.length - 1] === bot.lastAct) [b[0], b[b.length - 1]] = [b[b.length - 1], b[0]];
       deck = b;
@@ -435,6 +472,7 @@
       else if (c === "tapGlass") startTapGlass(); else if (c === "huntBug") startHuntBug(); else if (c === "pong") startPong();
       else if (c === "inspectBolt") startBolt(); else if (c === "stretch") startStretch(); else if (c === "wheelie") startWheelie();
       else if (c === "cornerSulk") startSulk(); else if (c === "musicSway") startMusic(); else if (c === "romance") startRomance(); else if (c === "sillyHop") startSillyHop();
+      else if (c === "headTap") startHeadTap(); else if (c === "longNeck") startLongNeck();
       else if (c === "wander") {
         bot.mode = "wander";
         bot.tx = clamp(bot.x + (Math.random() - 0.5) * 2 * Math.min(300, width * 0.4), 60, width - 60);
@@ -457,7 +495,7 @@
       const cfg = MOODS[currentMood], tNow = performance.now() * 0.001;
       bot.chestP += dt * (bot.mode === "nap" ? 1.1 : 3.2); bot.moveSpd = 0; bot.tiltSliding = false;
       if (tiltCooldown > 0) tiltCooldown -= dt;
-      if (wolf.active) { if (wolf.ret) { wolf.peek = Math.max(0, wolf.peek - dt * 2.6); if (wolf.peek <= 0) wolf.active = wolf.ret = false; } else wolf.peek = Math.min(1, wolf.peek + dt * 2.4); }
+      if (wolf.active) { if (wolf.ret) { wolf.peek = Math.max(0, wolf.peek - dt * 2.6); if (wolf.peek <= 0) wolf.active = wolf.ret = wolf.scared = false; } else wolf.peek = Math.min(1, wolf.peek + dt * 2.4); }
       if (tvOverride === "dvd" || bot.scrMode === "dvd") {
         dvd.u += dvd.vu * dt; dvd.v += dvd.vv * dt;
         if (dvd.u <= 0.18 || dvd.u >= 0.82) { dvd.u = clamp(dvd.u, 0.18, 0.82); dvd.vu *= -1; dvd.c = (dvd.c + 1) % DVD_COLS.length; }
@@ -563,7 +601,17 @@
 
           if (bot.mode === "wolfPeek") {
             bot.wlfT -= dt;
-            if (bot.wlfStg === "peek" && bot.wlfT <= 0) {
+            if (bot.wlfStg === "angryApproach") {
+              const spd = cfg.speed * 1.15; bot.moveSpd = spd;
+              bot.x = clamp(bot.x + wolf.side * spd * dt, 70, width - 70);
+              bot.treadPhase += spd * dt * 0.14 * wolf.side; bot.tFacing = wolf.side * 0.92;
+              if (bot.wlfT <= 0) { bot.wlfStg = "cannons"; bot.wlfT = 1.6; wolf.scared = true; bot.headBob = -4; playCannonDeploy(); }
+            } else if (bot.wlfStg === "cannons") {
+              bot.tFacing = wolf.side * 0.92;
+              if (bot.wlfT <= 0) { bot.wlfStg = "wolfFlee"; bot.wlfT = 0.9; wolf.ret = true; playDogYelp(); }
+            } else if (bot.wlfStg === "wolfFlee") {
+              if (bot.wlfT <= 0) { bot.wlfStg = ""; wolf.scared = false; bot.tFacing = 0; idleReset(); }
+            } else if (bot.wlfStg === "peek" && bot.wlfT <= 0) {
               bot.wlfStg = "scare"; bot.wlfT = 0.48; bot.tFacing = wolf.side * 0.88; bot.tHeadTilt = -wolf.side * 0.12;
               bot.emotion = "startled"; bot.emoT = 3.8; bot.vz = 140; bot.vx = -wolf.side * 65; bot.headBob = -5; speakRobot("pickup");
             } else if (bot.wlfStg === "scare" && bot.wlfT <= 0) { bot.wlfStg = "chills"; bot.wlfT = 1.15; bot.emotion = "chills"; bot.emoT = 1.4; playChills(); }
@@ -606,6 +654,35 @@
             } else if (bot.sillyStg === "hop") {
               if (bot.sillyT > 0) { bot.vz = 155; playPong(true); }
               else { bot.sillyStg = ""; bot.tWheelie = 0; bot.tHeadTilt = 0; idleReset(); }
+            }
+          } else if (bot.mode === "headTap") {
+            bot.headTapT -= dt;
+            if (bot.headTapStg === "popOff") {
+              bot.headOffX += (22 - bot.headOffX) * Math.min(1, dt * 10);
+              bot.headOffY += (-10 - bot.headOffY) * Math.min(1, dt * 10);
+              bot.headOffRot += (1.35 - bot.headOffRot) * Math.min(1, dt * 10);
+              if (bot.headTapT <= 0) { bot.headTapStg = "tap1"; bot.headTapT = 0.24; playClink(); spawnDust(bot.x + 24, bot.y); }
+            } else if (bot.headTapStg === "tap1") {
+              bot.headOffY = 38; bot.headOffRot = 1.45;
+              if (bot.headTapT <= 0) { bot.headTapStg = "lift1"; bot.headTapT = 0.2; }
+            } else if (bot.headTapStg === "lift1") {
+              bot.headOffY = 16;
+              if (bot.headTapT <= 0) { bot.headTapStg = "tap2"; bot.headTapT = 0.24; playClink(); spawnDust(bot.x + 24, bot.y); }
+            } else if (bot.headTapStg === "tap2") {
+              bot.headOffY = 38;
+              if (bot.headTapT <= 0) { bot.headTapStg = "putBack"; bot.headTapT = 0.45; playWhirr(true); }
+            } else if (bot.headTapStg === "putBack") {
+              bot.headOffX *= Math.pow(0.82, dt * 60); bot.headOffY *= Math.pow(0.82, dt * 60); bot.headOffRot *= Math.pow(0.82, dt * 60);
+              if (bot.headTapT <= 0) { bot.headTapStg = ""; bot.headOffX = bot.headOffY = bot.headOffRot = 0; bot.headBob = 6; idleReset(); }
+            }
+          } else if (bot.mode === "longNeck") {
+            bot.neckT -= dt;
+            if (bot.neckStg === "extend" && bot.neckT <= 0) { bot.neckStg = "lookAround"; bot.neckT = 2.0; speakMumble(); }
+            else if (bot.neckStg === "lookAround") {
+              bot.tFacing = Math.sin(tNow * 4.5) * 0.85; bot.tHeadTilt = Math.cos(tNow * 4.5) * 0.22;
+              if (bot.neckT <= 0) { bot.neckStg = "retract"; bot.neckT = 0.6; bot.tNeck = 0; bot.tFacing = 0; bot.tHeadTilt = 0; playStretch(false); }
+            } else if (bot.neckStg === "retract" && bot.neckT <= 0) {
+              bot.neckStg = ""; bot.headBob = 8; idleReset();
             }
           } else if (bot.mode === "searchGround") {
             const s = depthScale(bot.y); bot.searchT -= dt; bot.searchP += dt * 2.5;
@@ -656,15 +733,44 @@
             if (bot.modeT <= 0) { bot.scrMode = "face"; bot.tHeadTilt = bot.tNeck = bot.tFacing = 0; idleReset(); }
           } else if (bot.mode === "huntBug") {
             bot.bugT -= dt;
-            if (bot.bugStg === "spot") { bot.tFacing = clamp((bug.x - bot.x) * 0.01, -0.85, 0.85); if (bot.bugT <= 0) { bot.bugStg = "stalk"; bot.bugT = 5; } }
-            else if (bot.bugStg === "stalk") { if (Math.hypot(bug.x - bot.x, bug.y - bot.y) < 54 || bot.bugT <= 0) { bot.bugStg = "swat"; bot.bugT = 0.28; playWhoosh(); escapeBug(); } else walkTo(bug.x, bug.y, cfg.speed * 0.72); }
+            if (bot.bugStg === "spot") {
+              bot.tFacing = clamp((bug.x - bot.x) * 0.01, -0.85, 0.85);
+              if (bot.bugT <= 0) {
+                if (currentMood === "grumpy" && Math.random() < 0.55) { bot.bugStg = "laser"; bot.bugT = 2.8; bot.laserCD = 0.05; }
+                else { bot.bugStg = "stalk"; bot.bugT = 5; }
+              }
+            } else if (bot.bugStg === "laser") {
+              if (Math.hypot(bug.x - bot.x, bug.y - bot.y) > 95) walkTo(bug.x, bug.y, cfg.speed * 0.85);
+              bot.tFacing = clamp((bug.x - bot.x) * 0.012, -0.9, 0.9);
+              bot.laserCD -= dt;
+              if (bot.laserCD <= 0) {
+                bot.laserCD = 0.28 + Math.random() * 0.16;
+                const sc = depthScale(bot.y);
+                const ex = bot.x + (bot.facing * 18 + bot.lookX * 0.8) * sc;
+                const ey = bot.y - bot.z - (81 + bot.neck - bot.headBob * 1.5 - bot.lookY * 0.6) * sc;
+                const missX = clamp(bug.x + (Math.random() > 0.5 ? 1 : -1) * (35 + Math.random() * 45), 24, width - 24);
+                const missY = clamp(bug.y + (Math.random() - 0.5) * 28, floorTop + 14, floorBottom - 6);
+                lasers.push({ x1: ex, y1: ey, x2: missX, y2: missY, life: 0.18, max: 0.18 });
+                playLaser();
+                spawnDust(missX, missY, (Math.random() - 0.5) * 20, -18 - Math.random() * 15);
+                spawnDust(missX, missY, (Math.random() - 0.5) * 15, -12 - Math.random() * 10);
+                bot.headBob = -2.5;
+              }
+              if (bot.bugT <= 0) { escapeBug(); bot.bugStg = "miss"; bot.bugT = 1.0; bot.emotion = "grumpy"; bot.emoT = 1.0; speakMumble(); }
+            }
+            else if (bot.bugStg === "stalk") { if (Math.hypot(bug.x - bot.x, bug.y - bot.y) < 54 || bot.bugT <= 0) { bot.bugStg = "swat"; bot.bugT = 0.32; playWhoosh(); escapeBug(); } else walkTo(bug.x, bug.y, cfg.speed * 0.72); }
             else if (bot.bugStg === "swat" && bot.bugT <= 0) {
               if (currentMood === "grumpy") {
+                bot.bugStg = "spin"; bot.bugT = 0.75; playWhirr(true);
+              } else {
+                bot.bugStg = "miss"; bot.bugT = 1.2; bot.emotion = currentMood === "silly" ? "startled" : "grumpy"; bot.emoT = 1.1; bot.tHeadTilt = -0.15; speakMumble();
+              }
+            } else if (bot.bugStg === "spin") {
+              bot.tFacing = Math.sin(tNow * 24); bot.tHeadTilt = Math.cos(tNow * 24) * 0.22; bot.tWheelie = Math.sin(tNow * 18) * 0.16;
+              if (bot.bugT <= 0) {
                 const dir = bot.facing >= 0 ? 1 : -1;
                 bot.bugStg = "faceplant"; bot.bugT = 2.6; bot.tWheelie = dir * 1.35; bot.headBob = 14;
                 bot.emotion = "dizzy"; bot.emoT = 2.6; playCrash(0.55); spawnDust(bot.x + dir * 18, bot.y);
-              } else {
-                bot.bugStg = "miss"; bot.bugT = 1.2; bot.emotion = currentMood === "silly" ? "startled" : "grumpy"; bot.emoT = 1.1; bot.tHeadTilt = -0.15; speakMumble();
               }
             } else if (bot.bugStg === "faceplant") {
               if (bot.bugT <= 0.7 && bot.tWheelie !== 0) { bot.tWheelie = 0; bot.tHeadTilt = -0.15; bot.emotion = "grumpy"; playWhirr(true); }
@@ -697,7 +803,7 @@
             if (bot.mode === "idle") { if (!sliding) bot.tFacing = clamp((ptr.x - bot.x) / 360, -0.35, 0.35); if (bot.inactivity > 32) startNap(); }
             if (bot.mode !== "nap" && bot.modeT <= 0) { if (bot.mode === "idle") pickAction(); else { bot.scanActive = false; bot.tHeadTilt = 0; idleReset(); } }
           }
-          if (!bot.recPending && !["tapGlass", "sneeze", "nap", "pong", "musicSway", "stretch", "wheelie", "searchGround", "wolfPeek", "romance", "sillyHop"].includes(bot.mode)) {
+          if (!bot.recPending && !["tapGlass", "sneeze", "nap", "pong", "musicSway", "stretch", "wheelie", "searchGround", "wolfPeek", "romance", "sillyHop", "headTap", "longNeck"].includes(bot.mode)) {
             if ((bot.mumbleT -= dt) <= 0) { bot.mumbleT = 2.6 + Math.random() * 4.2; if (Math.random() < 0.68) speakMumble(); else playAmbient(); }
           }
         }
@@ -724,6 +830,7 @@
         if (bot.zgStg === "whoa") { aL = -1.2 + Math.sin(tNow * 11) * 0.85; aR = -1.2 - Math.sin(tNow * 11) * 0.85; bot.treadPhase += dt * 9; }
         else { aL = -0.75 + Math.sin(tNow * 3.5) * 0.45; aR = -0.75 - Math.sin(tNow * 3.5) * 0.45; }
       } else if (bot.mode === "sillyHop") { aL = -1.2 + Math.sin(tNow * 16) * 0.7; aR = -1.2 - Math.sin(tNow * 16) * 0.7; }
+      else if (bot.mode === "headTap") { aR = 1.25; tapR = 0.6; }
       else if ((bot.z > 10 && bot.mode !== "musicSway" && bot.mode !== "romance") || bot.whlStg === "pop") { aL = -0.8 + Math.sin(tNow * 18) * 0.65; aR = -0.8 - Math.sin(tNow * 18) * 0.65; }
       else if (bot.tiltSliding && Math.abs(bot.vx) > 95) { aL = -0.9 + Math.sin(tNow * 14) * 0.45; aR = -0.9 - Math.sin(tNow * 14) * 0.45; }
       else if (bot.wlfStg === "scare" || bot.wlfStg === "chills") aL = aR = -1.25;
@@ -734,7 +841,7 @@
       else if (bot.searchStg === "sweep1" || bot.searchStg === "sweep2") { aL = -0.35; aR = -0.65; }
       else if (bot.mode === "musicSway") { const bp = bot.danceT / 0.44; if (Math.floor(bp / 4) % 2 === 0) { aL = -1.1 + Math.sin(bp * Math.PI) * 0.85; aR = -1.1 - Math.sin(bp * Math.PI) * 0.85; } else { const w = Math.sin(bp * Math.PI) * 0.85; aL = -1.4 + w; aR = -1.4 - w; } }
       else if (bot.snzStg === "windup") aL = aR = -0.65; else if (bot.snzStg === "achoo") aL = aR = -1.2;
-      else if (bot.bugStg === "stalk") { aL = -0.4; aR = -0.9; } else if (bot.bugStg === "swat") { aR = currentMood === "grumpy" ? 2.1 : 1.65; if (currentMood === "grumpy") tapR = 1.0; } else if (bot.bugStg === "faceplant") { aL = aR = 1.1; }
+      else if (bot.bugStg === "stalk") { aL = -0.4; aR = -0.9; } else if (bot.bugStg === "swat") { aR = currentMood === "grumpy" ? 2.4 : 1.65; if (currentMood === "grumpy") tapR = 1.6; } else if (bot.bugStg === "spin") { aL = -1.1; aR = 2.2; tapR = 1.3; } else if (bot.bugStg === "faceplant") { aL = aR = 1.1; }
       else if (bot.mode === "nap" || bot.romanceStg === "watch") aL = aR = 0.35;
       else if (bot.mode === "tapGlass" && (bot.tapStg === "tap1" || bot.tapStg === "tap2")) { aR = 2.0; tapR = 1.1; }
       else if (bot.mode === "tapGlass" && bot.tapStg === "retract1") { aR = 1.4; tapR = 0.45; }
@@ -756,6 +863,7 @@
 
       for (let i = pings.length - 1; i >= 0; i--) if ((pings[i].life -= dt) <= 0) pings.splice(i, 1);
       for (let i = ripples.length - 1; i >= 0; i--) if ((ripples[i].life -= dt) <= 0) ripples.splice(i, 1);
+      for (let i = lasers.length - 1; i >= 0; i--) if ((lasers[i].life -= dt) <= 0) lasers.splice(i, 1);
       for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.vy += 450 * dt; s.x += s.vx * dt; s.y += s.vy * dt; if ((s.life -= dt) <= 0) sparks.splice(i, 1); }
       for (let i = dust.length - 1; i >= 0; i--) { const d = dust[i]; d.x += d.vx * dt; d.y += d.vy * dt; d.r += 10 * dt; if ((d.life -= dt) <= 0) dust.splice(i, 1); }
       for (let i = debris.length - 1; i >= 0; i--) {
@@ -815,19 +923,29 @@
     function drawWolf() {
       if (!wolf.active || wolf.peek <= 0.01) return;
       ctx.save();
-      if (wolf.side < 0) ctx.translate((-1 + wolf.peek) * 62, wolf.y); else { ctx.translate(width + (1 - wolf.peek) * 62, wolf.y); ctx.scale(-1, 1); }
+      const sx = wolf.scared ? Math.sin(performance.now() * 0.11) * 3.5 : 0;
+      const sy = wolf.scared ? Math.cos(performance.now() * 0.09) * 2.0 : 0;
+      if (wolf.side < 0) ctx.translate((-1 + wolf.peek) * 62 + sx, wolf.y + sy); else { ctx.translate(width + (1 - wolf.peek) * 62 + sx, wolf.y + sy); ctx.scale(-1, 1); }
       const au = ctx.createRadialGradient(18, -10, 4, 18, -10, 68); au.addColorStop(0, "rgba(0,0,0,0.75)"); au.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = au; ctx.beginPath(); ctx.arc(18, -10, 68, 0, 6.283); ctx.fill();
-      ctx.fillStyle = "#0b0d12"; ctx.beginPath(); ctx.moveTo(-10, 62); ctx.lineTo(-10, -48); ctx.lineTo(14, -56); ctx.lineTo(22, -82); ctx.lineTo(31, -52);
-      ctx.lineTo(38, -74); ctx.lineTo(42, -45); ctx.lineTo(54, -22); ctx.lineTo(46, -15); ctx.lineTo(58, -6); ctx.lineTo(52, 8); ctx.lineTo(36, 16); ctx.lineTo(30, 38); ctx.lineTo(16, 62);
+      ctx.fillStyle = "#0b0d12"; ctx.beginPath(); ctx.moveTo(-10, 62); ctx.lineTo(-10, -48); ctx.lineTo(14, -56);
+      if (wolf.scared) { ctx.lineTo(10, -64); ctx.lineTo(24, -52); ctx.lineTo(22, -62); ctx.lineTo(36, -45); }
+      else { ctx.lineTo(22, -82); ctx.lineTo(31, -52); ctx.lineTo(38, -74); ctx.lineTo(42, -45); }
+      ctx.lineTo(54, -22); ctx.lineTo(46, -15); ctx.lineTo(58, -6); ctx.lineTo(52, 8); ctx.lineTo(36, 16); ctx.lineTo(30, 38); ctx.lineTo(16, 62);
       ctx.closePath(); ctx.fill(); ctx.strokeStyle = "#262d3d"; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.fillStyle = "#161b24"; ctx.beginPath(); ctx.moveTo(28, -24); ctx.lineTo(58, -18); ctx.lineTo(54, -8); ctx.lineTo(28, -6); ctx.closePath(); ctx.fill();
       ctx.fillStyle = "#05070a"; ctx.beginPath(); ctx.arc(56, -17, 3.2, 0, 6.283); ctx.fill();
       ctx.fillStyle = "#e2e8f0"; ctx.beginPath(); ctx.moveTo(36, -8); ctx.lineTo(39, -1); ctx.lineTo(42, -8); ctx.moveTo(46, -9); ctx.lineTo(49, -2); ctx.lineTo(52, -9); ctx.fill();
-      const gl = 0.75 + Math.sin(performance.now() * 0.01) * 0.25;
-      ctx.fillStyle = `rgba(239,68,68,${0.4 * gl})`; ctx.beginPath(); ctx.arc(34, -33, 9, 0, 6.283); ctx.arc(46, -32, 8, 0, 6.283); ctx.fill();
-      ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.moveTo(28, -36); ctx.lineTo(38, -32); ctx.lineTo(30, -29); ctx.closePath(); ctx.moveTo(42, -33); ctx.lineTo(51, -35); ctx.lineTo(48, -29); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#fef08a"; ctx.beginPath(); ctx.arc(33.5, -32.5, 1.5, 0, 6.283); ctx.arc(46.5, -32, 1.4, 0, 6.283); ctx.fill();
+      if (wolf.scared) {
+        ctx.fillStyle = "#f8fafc"; ctx.beginPath(); ctx.arc(34, -33, 5.2, 0, 6.283); ctx.arc(46, -32, 4.6, 0, 6.283); ctx.fill();
+        ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.arc(34, -33, 1.8, 0, 6.283); ctx.arc(46, -32, 1.6, 0, 6.283); ctx.fill();
+        ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(32, -26, 2.2, 0, 6.283); ctx.arc(45, -25, 2.0, 0, 6.283); ctx.fill();
+      } else {
+        const gl = 0.75 + Math.sin(performance.now() * 0.01) * 0.25;
+        ctx.fillStyle = `rgba(239,68,68,${0.4 * gl})`; ctx.beginPath(); ctx.arc(34, -33, 9, 0, 6.283); ctx.arc(46, -32, 8, 0, 6.283); ctx.fill();
+        ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.moveTo(28, -36); ctx.lineTo(38, -32); ctx.lineTo(30, -29); ctx.closePath(); ctx.moveTo(42, -33); ctx.lineTo(51, -35); ctx.lineTo(48, -29); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#fef08a"; ctx.beginPath(); ctx.arc(33.5, -32.5, 1.5, 0, 6.283); ctx.arc(46.5, -32, 1.4, 0, 6.283); ctx.fill();
+      }
       ctx.fillStyle = "#141821"; ctx.beginPath(); ctx.ellipse(10, 32, 14, 11, 0, 0, 6.283); ctx.fill();
       ctx.fillStyle = "#cbd5e1"; for (let c = 0; c < 4; c++) { const cy = 22 + c * 6; ctx.beginPath(); ctx.moveTo(18, cy); ctx.lineTo(29, cy + 1.5); ctx.lineTo(18, cy + 3.5); ctx.closePath(); ctx.fill(); }
       ctx.restore();
@@ -1019,7 +1137,7 @@
       const nx = bot.facing * 4, nl = 12 + bot.neck, nt = -26 + bot.headBob * 0.4 - bot.neck;
       ctx.fillStyle = "#475569"; ctx.fillRect(nx - 5, nt, 10, nl); ctx.fillStyle = "#94a3b8"; ctx.fillRect(nx - 2.5, nt, 2, nl);
 
-      ctx.save(); ctx.translate(bot.facing * 6, -42 + bot.headBob - bot.neck); ctx.rotate(bot.headTilt);
+      ctx.save(); ctx.translate(bot.facing * 6 + bot.headOffX, -42 + bot.headBob - bot.neck + bot.headOffY); ctx.rotate(bot.headTilt + bot.headOffRot);
       ctx.save(); ctx.translate(bot.facing * 4 + 12 * (1 - turn * 0.5), -20); ctx.rotate(bot.ant);
       ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -15); ctx.stroke();
       ctx.fillStyle = bot.snzStg === "windup" ? "#fef08a" : bot.wlfStg === "chills" ? "#e0f2fe" : cfg.led;
@@ -1029,6 +1147,19 @@
       ctx.fillStyle = cfg.led; ctx.beginPath(); ctx.arc(tv.fx + tv.fw * 0.34, 17, 1.6, 0, 6.283); ctx.fill();
       ctx.restore();
       if (fr) drawArm(raX, 2, bot.armR, 1, false, bot.tapReach); else drawArm(laX, 2, bot.armL, -1, false);
+      if (bot.wlfStg === "cannons" || bot.wlfStg === "wolfFlee") {
+        const d = wolf.side;
+        [-12, 2].forEach((cy) => {
+          [-1, 1].forEach((side) => {
+            ctx.save(); ctx.translate(side * 16, cy);
+            ctx.fillStyle = "#1e293b"; ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.4;
+            rrect(d > 0 ? 0 : -34, -5, 34, 10, 3); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = "#64748b"; ctx.fillRect(d > 0 ? 4 : -30, -3, 24, 2.5);
+            ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.arc(d > 0 ? 34 : -34, 0, 3.2, 0, 6.283); ctx.fill();
+            ctx.restore();
+          });
+        });
+      }
       ctx.restore();
       if (fr) drawTread(rtX, rtY, bot.facing, bot.treadPhase, bot.droop, false); else drawTread(ltX, ltY, bot.facing, bot.treadPhase, -bot.droop, false);
       ctx.restore();
@@ -1042,6 +1173,15 @@
       for (const d of debris) if (d.y <= bot.y) drawDebrisItem(d);
       if (bug.active && bug.y <= bot.y) drawBug();
       drawRobot(); drawBeams();
+      for (const l of lasers) {
+        const a = l.life / l.max;
+        ctx.save(); ctx.globalCompositeOperation = "lighter";
+        ctx.strokeStyle = `rgba(239,68,68,${0.45 * a})`; ctx.lineWidth = 6; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(l.x1, l.y1); ctx.lineTo(l.x2, l.y2); ctx.stroke();
+        ctx.strokeStyle = `rgba(254,202,202,${0.95 * a})`; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(l.x1, l.y1); ctx.lineTo(l.x2, l.y2); ctx.stroke();
+        ctx.restore();
+      }
       if (bug.active && bug.y > bot.y) drawBug();
       if (["spot", "reach", "examine"].includes(bot.boltStg)) drawDebrisItem({ type: "bolt", x: bot.boltX, y: bot.boltY, z: bot.boltZ, rot: bot.boltStg === "examine" ? 0.35 : 1.1, life: 1 });
       for (const d of debris) if (d.y > bot.y) drawDebrisItem(d);
@@ -1053,3 +1193,5 @@
   </script>
 </body>
 </html>
+```
+
