@@ -1,6 +1,4 @@
 
-
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -289,7 +287,7 @@
       boost: 1.0, moveSpd: 0, recPending: false, recT: 0, tiltSliding: false
     };
     const dvd = { u: 0.35, v: 0.4, vu: 0.42, vv: 0.55, c: 0 }, pong = { u: 0.5, v: 0.5, vu: 0.72, vv: 0.48, pL: 0.5, pR: 0.5 };
-    const bug = { active: false, esc: false, x: 0, y: 0, z: 30, vx: 0, vy: 0, vz: 0, p: 0, life: 0 }, wolf = { active: false, ret: false, scared: false, side: -1, peek: 0, y: height * 0.55 };
+    const bug = { active: false, esc: false, x: 0, y: 0, z: 30, vx: 0, vy: 0, vz: 0, p: 0, life: 0 }, wolf = { active: false, ret: false, scared: false, zg: false, x: 0, zgX: 0, zgY: 0, zgT: 0, zgPhase: 0, side: -1, peek: 0, y: height * 0.55 };
     const pings = [], ripples = [], sparks = [], dust = [], debris = [], lasers = [];
     let deck = [];
 
@@ -347,6 +345,7 @@
       } else {
         zgBtn.textContent = "Zero-G: OFF"; zgBtn.classList.remove("active");
         clearActions(); bot.mode = "idle"; bot.modeT = 1.6; bot.tWheelie = 0; bot.tHeadTilt = 0;
+        if (wolf.zg) wolf.ret = true;
         playWhirr(false);
       }
     });
@@ -432,7 +431,7 @@
 
     // --- AUTONOMOUS ACTIONS ---
     function startWolf() {
-      wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.side = bot.x >= width * 0.5 ? -1 : 1; wolf.peek = 0; wolf.y = clamp(bot.y - 44, floorTop - 12, floorBottom - 56);
+      wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.zg = false; wolf.side = bot.x >= width * 0.5 ? -1 : 1; wolf.peek = 0; wolf.y = clamp(bot.y - 44, floorTop - 12, floorBottom - 56);
       bot.mode = "wolfPeek";
       if (currentMood === "grumpy") { bot.wlfStg = "angryApproach"; bot.wlfT = 1.4; bot.emotion = "grumpy"; bot.emoT = 4.5; }
       else { bot.wlfStg = "peek"; bot.wlfT = 0.68; }
@@ -492,7 +491,24 @@
       const cfg = MOODS[currentMood], tNow = performance.now() * 0.001;
       bot.chestP += dt * (bot.mode === "nap" ? 1.1 : 3.2); bot.moveSpd = 0; bot.tiltSliding = false;
       if (tiltCooldown > 0) tiltCooldown -= dt;
-      if (wolf.active) { if (wolf.ret) { wolf.peek = Math.max(0, wolf.peek - dt * 2.6); if (wolf.peek <= 0) wolf.active = wolf.ret = wolf.scared = false; } else wolf.peek = Math.min(1, wolf.peek + dt * 2.4); }
+      if (wolf.active) {
+        if (wolf.zg) {
+          wolf.zgT -= dt; wolf.zgPhase += dt * 2.2;
+          wolf.zgY = Math.max(75, wolf.zgY - 22 * dt);
+          wolf.x = wolf.zgX + Math.sin(wolf.zgPhase) * 18;
+          wolf.y = wolf.zgY + Math.cos(wolf.zgPhase * 1.3) * 10;
+          if (wolf.zgT <= 0) wolf.ret = true;
+        }
+        if (wolf.ret) { wolf.peek = Math.max(0, wolf.peek - dt * 2.6); if (wolf.peek <= 0) wolf.active = wolf.ret = wolf.scared = wolf.zg = false; }
+        else if (!wolf.zg) wolf.peek = Math.min(1, wolf.peek + dt * 2.4);
+      } else if (zeroG && Math.random() < 0.004) {
+        wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.zg = true;
+        wolf.side = Math.random() > 0.5 ? -1 : 1; wolf.peek = 1;
+        wolf.zgX = wolf.side < 0 ? 55 + Math.random() * 55 : width - 55 - Math.random() * 55;
+        wolf.zgY = height * 0.35; wolf.zgT = 4.5 + Math.random() * 2.5; wolf.zgPhase = Math.random() * 6.28;
+        wolf.x = wolf.zgX; wolf.y = wolf.zgY;
+        playWolfGrowl();
+      }
       if (tvOverride === "dvd" || bot.scrMode === "dvd") {
         dvd.u += dvd.vu * dt; dvd.v += dvd.vv * dt;
         if (dvd.u <= 0.18 || dvd.u >= 0.82) { dvd.u = clamp(dvd.u, 0.18, 0.82); dvd.vu *= -1; dvd.c = (dvd.c + 1) % DVD_COLS.length; }
@@ -920,9 +936,15 @@
     function drawWolf() {
       if (!wolf.active || wolf.peek <= 0.01) return;
       ctx.save();
-      const sx = wolf.scared ? Math.sin(performance.now() * 0.11) * 3.5 : 0;
-      const sy = wolf.scared ? Math.cos(performance.now() * 0.09) * 2.0 : 0;
-      if (wolf.side < 0) ctx.translate((-1 + wolf.peek) * 62 + sx, wolf.y + sy); else { ctx.translate(width + (1 - wolf.peek) * 62 + sx, wolf.y + sy); ctx.scale(-1, 1); }
+      if (wolf.zg) {
+        ctx.globalAlpha = wolf.peek;
+        ctx.translate(wolf.x, wolf.y);
+        if (wolf.side > 0) ctx.scale(-0.82, 0.82); else ctx.scale(0.82, 0.82);
+      } else {
+        const sx = wolf.scared ? Math.sin(performance.now() * 0.11) * 3.5 : 0;
+        const sy = wolf.scared ? Math.cos(performance.now() * 0.09) * 2.0 : 0;
+        if (wolf.side < 0) ctx.translate((-1 + wolf.peek) * 62 + sx, wolf.y + sy); else { ctx.translate(width + (1 - wolf.peek) * 62 + sx, wolf.y + sy); ctx.scale(-1, 1); }
+      }
       const au = ctx.createRadialGradient(18, -10, 4, 18, -10, 68); au.addColorStop(0, "rgba(0,0,0,0.75)"); au.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = au; ctx.beginPath(); ctx.arc(18, -10, 68, 0, 6.283); ctx.fill();
       ctx.fillStyle = "#0b0d12"; ctx.beginPath(); ctx.moveTo(-10, 62); ctx.lineTo(-10, -48); ctx.lineTo(14, -56);
@@ -1192,3 +1214,4 @@
 </html>
 ```
 
+What would you like to add next?
