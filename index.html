@@ -508,9 +508,9 @@
         } else if (wolf.zgFall) {
           wolf.zgVy += 1400 * dt;
           wolf.y += wolf.zgVy * dt;
-          if (wolf.y >= floorBottom - 40) {
-            wolf.y = floorBottom - 40; wolf.zgFall = false; wolf.zgFaceplant = 2.0;
-            playCrash(0.6); spawnDust(wolf.x, wolf.y + 30);
+          if (wolf.y >= floorTop + 28) {
+            wolf.y = floorTop + 28; wolf.zgFall = false; wolf.zgFaceplant = 2.0;
+            playCrash(0.6); spawnDust(wolf.x, wolf.y + 20);
           }
         } else if (wolf.zgFaceplant > 0) {
           wolf.zgFaceplant -= dt;
@@ -523,7 +523,7 @@
           if (wolf.ret) { wolf.peek = Math.max(0, wolf.peek - dt * 2.6); if (wolf.peek <= 0) wolf.active = wolf.ret = wolf.scared = false; }
           else wolf.peek = Math.min(1, wolf.peek + dt * 2.4);
         }
-      } else if (zeroG && !wolf.zgDone && zeroGT > 5 && Math.random() < 0.004) {
+      } else if (zeroG && !wolf.zgDone && zeroGT >= 15) {
         wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.zg = true; wolf.zgDone = true;
         wolf.zgFall = false; wolf.zgFaceplant = 0; wolf.zgRun = false;
         wolf.side = Math.random() > 0.5 ? -1 : 1; wolf.peek = 1;
@@ -964,13 +964,11 @@
         if (wolf.zgFaceplant > 0) ctx.rotate((wolf.side > 0 ? -1 : 1) * Math.PI * 0.48);
         else if (wolf.zg) ctx.rotate(wolf.zgRot);
         const dir = wolf.zgRun ? wolf.side : (wolf.side > 0 ? -1 : 1);
-        ctx.scale(dir * 0.8, 0.8);
+        ctx.scale(dir * 0.58, 0.58);
         const fl = (wolf.zg || wolf.zgRun) ? Math.sin(wolf.zgPhase) : 0, fl2 = (wolf.zg || wolf.zgRun) ? Math.cos(wolf.zgPhase * 1.15) : 0;
-        // Legs
         ctx.strokeStyle = "#0b0d12"; ctx.lineWidth = 11; ctx.lineCap = "round";
         ctx.beginPath(); ctx.moveTo(-2, 48); ctx.lineTo(-10 + fl * 18, 84 + fl2 * 10); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(10, 48); ctx.lineTo(18 - fl * 18, 82 - fl2 * 10); ctx.stroke();
-        // Torso + original head/ears/snout/claws
         ctx.fillStyle = "#0b0d12"; ctx.beginPath();
         ctx.moveTo(-14, 58); ctx.lineTo(-12, -48); ctx.lineTo(14, -56);
         ctx.lineTo(22, -82); ctx.lineTo(31, -52); ctx.lineTo(38, -74); ctx.lineTo(42, -45);
@@ -980,10 +978,8 @@
         ctx.fillStyle = "#161b24"; ctx.beginPath(); ctx.moveTo(28, -24); ctx.lineTo(58, -18); ctx.lineTo(54, -8); ctx.lineTo(28, -6); ctx.closePath(); ctx.fill();
         ctx.fillStyle = "#05070a"; ctx.beginPath(); ctx.arc(56, -17, 3.2, 0, 6.283); ctx.fill();
         ctx.fillStyle = "#e2e8f0"; ctx.beginPath(); ctx.moveTo(36, -8); ctx.lineTo(39, -1); ctx.lineTo(42, -8); ctx.moveTo(46, -9); ctx.lineTo(49, -2); ctx.lineTo(52, -9); ctx.fill();
-        // Startled/scared eyes
         ctx.fillStyle = "#f8fafc"; ctx.beginPath(); ctx.arc(34, -33, 4.8, 0, 6.283); ctx.arc(46, -32, 4.3, 0, 6.283); ctx.fill();
         ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.arc(34, -33, 1.7, 0, 6.283); ctx.arc(46, -32, 1.5, 0, 6.283); ctx.fill();
-        // Flailing arms + claws
         ctx.strokeStyle = "#0b0d12"; ctx.lineWidth = 9;
         ctx.beginPath(); ctx.moveTo(10, 12); ctx.lineTo(34 + fl2 * 14, -4 + fl * 18); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(-4, 16); ctx.lineTo(-26 - fl2 * 14, 2 - fl * 18); ctx.stroke();
@@ -1262,4 +1258,3 @@
 </html>
 ```
 
-What would you like to add next?
