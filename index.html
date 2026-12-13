@@ -18,9 +18,32 @@
     .btn.active { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.25); color: #fff; }
     .pill-btn { background: rgba(15,23,42,0.72); border: 1px solid rgba(148,163,184,0.22); color: #e2e8f0; }
     .hint { font-size: 12px; color: #64748b; }
+    .crt-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; background: repeating-linear-gradient(0deg, rgba(4,8,12,0.92) 0px, rgba(4,8,12,0.92) 2px, rgba(10,18,28,0.94) 2px, rgba(10,18,28,0.94) 4px); backdrop-filter: blur(8px); transition: opacity 0.35s ease; }
+    .crt-overlay.hidden { opacity: 0; pointer-events: none; }
+    .crt-box { width: 100%; max-width: 420px; background: #070d14; border: 2px solid #38bdf8; border-radius: 14px; padding: 22px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #bae6fd; box-shadow: 0 0 32px rgba(56,189,248,0.22), inset 0 0 24px rgba(56,189,248,0.08); }
+    .crt-title { font-size: 18px; font-weight: 700; color: #38bdf8; letter-spacing: 1px; margin-bottom: 6px; }
+    .crt-sub { font-size: 12px; color: #7dd3fc; opacity: 0.85; margin-bottom: 14px; line-height: 1.45; }
+    .crt-list { list-style: none; font-size: 12px; line-height: 1.7; margin-bottom: 18px; color: #e0f2fe; border-top: 1px dashed rgba(56,189,248,0.3); border-bottom: 1px dashed rgba(56,189,248,0.3); padding: 10px 0; }
+    .crt-list b { color: #38bdf8; }
+    .power-btn { width: 100%; padding: 11px 16px; border-radius: 8px; border: 1px solid #38bdf8; background: rgba(56,189,248,0.16); color: #f0f9ff; font-family: inherit; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer; transition: 0.15s; }
+    .power-btn:hover { background: rgba(56,189,248,0.3); box-shadow: 0 0 16px rgba(56,189,248,0.35); }
+    .power-btn:disabled { opacity: 0.6; cursor: wait; }
   </style>
 </head>
 <body>
+  <div id="bootOverlay" class="crt-overlay">
+    <div class="crt-box">
+      <div class="crt-title">WORKSHOP BOT // OS v1.0</div>
+      <div class="crt-sub">Interactive robot buddy with moods, Zero-G, and a mind of his own.</div>
+      <ul class="crt-list">
+        <li><b>TAP FLOOR</b> : Move (tap fast for Turbo!)</li>
+        <li><b>DRAG &amp; DROP</b> : Pick up &amp; toss</li>
+        <li><b>RUB HEAD</b> : Pet him to cheer up</li>
+        <li><b>LEFT / RIGHT EDGE</b> : Enter Living Room</li>
+      </ul>
+      <button id="powerBtn" class="power-btn">⏻ POWER ON</button>
+    </div>
+  </div>
   <div class="hud">
     <div class="left-hud">
       <div class="mood-bar" id="moodBar">
@@ -33,12 +56,16 @@
       <button id="tiltBtn" class="btn pill-btn">Tilt: OFF</button>
       <span class="hint" id="hintText">Tap once for sound, then watch him or play</span>
     </div>
-    <div class="right-hud"><button id="muteBtn" class="btn pill-btn">Sound: Tap anywhere</button></div>
+    <div class="right-hud">
+      <button id="muteBtn" class="btn pill-btn">Sound: Tap anywhere</button>
+      <button id="helpBtn" class="btn pill-btn">?</button>
+    </div>
   </div>
   <canvas id="stage"></canvas>
   <script>
     const canvas = document.getElementById("stage"), ctx = canvas.getContext("2d");
-    const muteBtn = document.getElementById("muteBtn"), tvBtn = document.getElementById("tvBtn"), zgBtn = document.getElementById("zgBtn"), tiltBtn = document.getElementById("tiltBtn"), hintText = document.getElementById("hintText");
+    const muteBtn = document.getElementById("muteBtn"), helpBtn = document.getElementById("helpBtn"), bootOverlay = document.getElementById("bootOverlay"), powerBtn = document.getElementById("powerBtn");
+    const tvBtn = document.getElementById("tvBtn"), zgBtn = document.getElementById("zgBtn"), tiltBtn = document.getElementById("tiltBtn"), hintText = document.getElementById("hintText");
     const moodButtons = document.querySelectorAll("#moodBar .btn");
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -114,6 +141,30 @@
       soundOn = !soundOn;
       if (soundOn) initAudio(); else if (scootG && audioCtx) scootG.gain.setTargetAtTime(0, audioCtx.currentTime, 0.02);
       syncMuteBtn();
+    });
+    function playBootSound() {
+      if (!audioCtx || !soundOn) return;
+      const t = audioCtx.currentTime;
+      tone(t, 180, 70, 0.04, 0.12, "square", 900);
+      tone(t + 0.05, 85, 310, 0.65, 0.045, "sawtooth", 520);
+      tone(t + 0.35, 900, 300, 0.025, 0.04, "triangle", 2000);
+      tone(t + 0.48, 1100, 350, 0.025, 0.04, "triangle", 2200);
+      tone(t + 0.72, 880, 880, 0.14, 0.06, "square", 2400);
+    }
+    powerBtn.addEventListener("click", () => {
+      initAudio();
+      if (powerBtn.textContent === "RESUME") { bootOverlay.classList.add("hidden"); return; }
+      powerBtn.disabled = true; powerBtn.textContent = "BOOTING DISK...";
+      setTimeout(playBootSound, 40);
+      setTimeout(() => {
+        bootOverlay.classList.add("hidden");
+        powerBtn.disabled = false; powerBtn.textContent = "RESUME";
+        if (bot) { bot.headBob = -5; bot.emotion = "happy"; bot.emoT = 1.0; }
+      }, 880);
+    });
+    helpBtn.addEventListener("click", () => {
+      initAudio();
+      bootOverlay.classList.remove("hidden");
     });
     function setupScoot() {
       if (scootReady || !audioCtx) return; scootReady = true;
@@ -1344,3 +1395,4 @@
 </body>
 </html>
 ```
+
