@@ -29,6 +29,7 @@
       </div>
       <button id="tvBtn" class="btn pill-btn">TV: Auto</button>
       <button id="searchBtn" class="btn pill-btn">Search</button>
+      <button id="zgBtn" class="btn pill-btn">Zero-G: OFF</button>
       <button id="tiltBtn" class="btn pill-btn">Tilt: OFF</button>
       <span class="hint" id="hintText">Tap once for sound, then watch him or play</span>
     </div>
@@ -37,7 +38,7 @@
   <canvas id="stage"></canvas>
   <script>
     const canvas = document.getElementById("stage"), ctx = canvas.getContext("2d");
-    const muteBtn = document.getElementById("muteBtn"), tvBtn = document.getElementById("tvBtn"), searchBtn = document.getElementById("searchBtn"), tiltBtn = document.getElementById("tiltBtn"), hintText = document.getElementById("hintText");
+    const muteBtn = document.getElementById("muteBtn"), tvBtn = document.getElementById("tvBtn"), searchBtn = document.getElementById("searchBtn"), zgBtn = document.getElementById("zgBtn"), tiltBtn = document.getElementById("tiltBtn"), hintText = document.getElementById("hintText");
     const moodButtons = document.querySelectorAll("#moodBar .btn");
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -57,12 +58,12 @@
       silly: { led: "#34d399", ledGlow: "rgba(52,211,153,0.52)", beamRgb: "52,211,153", speed: 205, waitMin: 1.0, waitMax: 2.2 },
       grumpy: { led: "#f97316", ledGlow: "rgba(249,115,22,0.52)", beamRgb: "249,115,22", speed: 98, waitMin: 1.8, waitMax: 3.8 }
     };
-    let currentMood = "cozy", tvIdx = 0, tvOverride = "auto", tvMsgIdx = 0;
+    let currentMood = "cozy", tvIdx = 0, tvOverride = "auto", tvMsgIdx = 0, zeroG = false;
     const TV_CH = ["auto", "dvd", "pong", "music", "radar", "wave", "bsod", "msg"];
     const TV_LBL = { auto: "TV: Auto", dvd: "TV: DVD", pong: "TV: Pong", music: "TV: Music", radar: "TV: Radar", wave: "TV: Wave", bsod: "TV: BSOD", msg: "TV: Msg" };
     const TV_MSGS = ["SYSTEM OK", "FEED RAM", "NO WIFI?!", "ALL GOOD", "01001000"], DVD_COLS = ["#38bdf8", "#34d399", "#f472b6", "#facc15", "#fb923c"];
 
-    // --- TILT SENSOR (Orientation + Accelerometer fallback) ---
+    // --- TILT SENSOR ---
     let tiltEnabled = false, tiltHasData = false, tiltCal = false, tiltSrc = "", baseX = 0, baseY = 0, tiltX = 0, tiltY = 0, tiltCooldown = 0, tiltTimer = null;
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     function mapTilt(x, y) {
@@ -85,8 +86,7 @@
     function enableTilt() {
       tiltEnabled = true; tiltHasData = false; tiltCal = false; tiltSrc = ""; tiltX = 0; tiltY = 0;
       tiltBtn.textContent = "Tilt: Checking..."; tiltBtn.classList.add("active");
-      window.addEventListener("deviceorientation", onOrient); window.addEventListener("devicemotion", onMotion);
-      playWhirr(true);
+      window.addEventListener("deviceorientation", onOrient); window.addEventListener("devicemotion", onMotion); playWhirr(true);
       if (tiltTimer) clearTimeout(tiltTimer);
       tiltTimer = setTimeout(() => {
         if (tiltEnabled && !tiltHasData) { tiltBtn.textContent = "Tilt: Blocked/PC"; hintText.textContent = "Tilt blocked in preview/PC — works on GitHub HTTPS link on a tablet"; }
@@ -156,6 +156,24 @@
     const playPong = (h) => audioReady() && tone(audioCtx.currentTime, h ? 480 : 340, h ? 460 : 320, 0.045, 0.014, "sine", 1400);
     const playWhoosh = () => audioReady() && tone(audioCtx.currentTime, 320, 120, 0.09, 0.028, "triangle", 700);
     const playWhirr = (u = true) => audioReady() && tone(audioCtx.currentTime, u ? 160 : 310, u ? 320 : 150, 0.16, 0.028, "sawtooth", 620);
+    function speakWhoa() {
+      if (!audioReady()) return; const t = audioCtx.currentTime;
+      for (const w of ["triangle", "sine"]) {
+        const o = audioCtx.createOscillator(), fl = audioCtx.createBiquadFilter(), g = audioCtx.createGain();
+        o.type = w; o.frequency.setValueAtTime(240, t); o.frequency.exponentialRampToValueAtTime(450, t + 0.14); o.frequency.exponentialRampToValueAtTime(205, t + 0.48);
+        fl.type = "lowpass"; fl.frequency.setValueAtTime(1150, t);
+        g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(w === "sine" ? 0.055 : 0.035, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.50);
+        o.connect(fl); fl.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + 0.52);
+      }
+      if (bot) bot.mouthTalk = 0.48;
+    }
+    function playJetHiss(dur = 0.24) {
+      if (!audioReady() || !noiseBuf) return; const t = audioCtx.currentTime;
+      const s = audioCtx.createBufferSource(); s.buffer = noiseBuf;
+      const bp = audioCtx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(3200, t); bp.frequency.exponentialRampToValueAtTime(2100, t + dur); bp.Q.value = 1.6;
+      const g = audioCtx.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.036, t + 0.025); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      s.connect(bp); bp.connect(g); g.connect(audioCtx.destination); s.start(t); s.stop(t + dur + 0.02);
+    }
     function playWolfGrowl() { if (!audioReady()) return; const t = audioCtx.currentTime; tone(t, 82, 54, 0.45, 0.032, "sawtooth", 240); tone(t + 0.08, 112, 74, 0.35, 0.018, "triangle", 300); }
     function playChills() { if (!audioReady()) return; const t = audioCtx.currentTime; for (let i = 0; i < 7; i++) tone(t + i * 0.055, 175 + (i % 2) * 45 + Math.random() * 20, 160, 0.032, 0.017, "triangle", 650); if (bot) bot.mouthTalk = 0.4; }
     function playStretch(u) { if (!audioReady()) return; const t = audioCtx.currentTime; if (u) tone(t, 115, 240, 0.55, 0.022, "sawtooth", 480); else { tone(t, 220, 105, 0.35, 0.02, "sine", 500); tone(t + 0.16, 175, 130, 0.18, 0.015, "sine", 420); } }
@@ -235,6 +253,7 @@
       searchStg: "", searchT: 0, searchP: 0, spotX: width / 2, spotY: height * 0.72, mode: "idle", modeT: 1.4, lastAct: "",
       tapStg: "", tapT: 0, snzStg: "", snzT: 0, bugStg: "", bugT: 0, boltStg: "", boltT: 0, boltX: 0, boltY: 0, boltZ: 0,
       strStg: "", strT: 0, whlStg: "", whlT: 0, slkStg: "", slkT: 0, slkSide: 1, wlfStg: "", wlfT: 0,
+      zgStg: "", zgT: 0, jetEmitT: 0, jetVx: 0, jetVz: 0,
       danceT: 0, lastBeat: -1, napT: 0, snoreT: 2.5, inactivity: 0, emotion: "normal", emoT: 0,
       scrMode: "face", scrT: 0, scrTxt: "SYSTEM OK", mouthTalk: 0, mumbleT: 2.0, tx: null, ty: null,
       boost: 1.0, moveSpd: 0, recPending: false, recT: 0, tiltSliding: false
@@ -259,41 +278,70 @@
     }
     function escapeBug() { if (bug.active) { bug.esc = true; bug.vx = (bug.x >= bot.x ? 1 : -1) * (120 + Math.random() * 80); bug.vy = -40; bug.vz = 210; } }
     function spawnRipple() { const s = depthScale(bot.y); ripples.push({ x: bot.x + (-5 + bot.facing * 6) * s, y: bot.y - bot.z - 48 * s, life: 0.62, max: 0.62 }); }
-    function spawnSparks(x, y, n = 7) { for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, spd = 70 + Math.random() * 140; sparks.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 60, life: 0.35 + Math.random() * 0.25, max: 0.55 }); } }
+    function spawnSparks(x, y, n = 7) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, spd = 70 + Math.random() * 140; sparks.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 60, life: 0.35 + Math.random() * 0.25, max: 0.55 }); } }
     function spawnBolts(x, y, int = 1) {
       const ts = ["screw", "bolt", "nut"];
       for (let i = 0; i < Math.min(10, Math.floor(4 + int * 5)); i++) {
-        const a = Math.random() * Math.PI * 2, sp = (75 + Math.random() * 175) * Math.max(0.7, int);
+        const a = Math.random() * 6.283, sp = (75 + Math.random() * 175) * Math.max(0.7, int);
         debris.push({ type: ts[Math.floor(Math.random() * 3)], x: x + (Math.random() - 0.5) * 24, y: clamp(y + (Math.random() - 0.5) * 14, floorTop + 8, floorBottom - 6), z: 10 + Math.random() * 18, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.45, vz: (160 + Math.random() * 210) * Math.max(0.75, int), rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 18, life: 1.4 + Math.random() * 0.7 });
       }
     }
     function tossBolt(x, y, z, vx, vy, vz) { debris.push({ type: "bolt", x, y: clamp(y, floorTop + 6, floorBottom - 4), z, vx, vy, vz, rot: Math.random() * 6.28, vr: (Math.random() > 0.5 ? 1 : -1) * 14, life: 1.6 }); }
-    function spawnDust(x, y, vx = null) { dust.push({ x: x + (Math.random() - 0.5) * 12, y: y + (Math.random() - 0.5) * 6, r: 3 + Math.random() * 3, vx: vx !== null ? vx : -bot.facing * (25 + Math.random() * 25), vy: -8 - Math.random() * 12, life: 0.36, max: 0.36 }); }
+    function spawnDust(x, y, vx = null, vy = null, jet = false) {
+      dust.push({ x: x + (Math.random() - 0.5) * 10, y: y + (Math.random() - 0.5) * 6, r: jet ? 3.5 + Math.random() * 3 : 3 + Math.random() * 3, vx: vx !== null ? vx : -bot.facing * (25 + Math.random() * 25), vy: vy !== null ? vy : -8 - Math.random() * 12, life: jet ? 0.42 : 0.36, max: jet ? 0.42 : 0.36, jet });
+    }
+    function fireZeroGJet(tx, tz) {
+      const dx = tx - bot.x, dz = tz - bot.z, d = Math.max(1, Math.hypot(dx, dz)), spd = 75 + Math.random() * 45;
+      bot.vx = clamp(bot.vx * 0.4 + (dx / d) * spd, -165, 165); bot.vz = clamp(bot.vz * 0.4 + (dz / d) * spd, -145, 145);
+      bot.jetVx = -(dx / d); bot.jetVz = -(dz / d); bot.jetEmitT = 0.28; bot.tFacing = clamp((dx / d) * 0.9, -0.9, 0.9);
+      playJetHiss(0.24);
+    }
     function clearActions() {
       if (["spot", "reach", "examine"].includes(bot.boltStg)) tossBolt(bot.boltX, bot.boltY, bot.boltZ, (Math.random() - 0.5) * 60, 0, 80);
-      bot.tapStg = bot.snzStg = bot.bugStg = bot.boltStg = bot.strStg = bot.whlStg = bot.slkStg = bot.searchStg = bot.wlfStg = "";
-      bot.tNeck = 0; bot.tWheelie = 0; bot.scanActive = false;
+      bot.tapStg = bot.snzStg = bot.bugStg = bot.boltStg = bot.strStg = bot.whlStg = bot.slkStg = bot.searchStg = bot.wlfStg = bot.zgStg = "";
+      bot.tNeck = 0; bot.tWheelie = 0; bot.scanActive = false; bot.jetEmitT = 0;
       if (bug.active && !bug.esc) escapeBug(); if (wolf.active) wolf.ret = true;
     }
 
+    zgBtn.addEventListener("click", () => {
+      initAudio(); bot.inactivity = 0; if (bot.mode === "nap") wakeFromNap(true);
+      zeroG = !zeroG;
+      if (zeroG) {
+        zgBtn.textContent = "Zero-G: ON"; zgBtn.classList.add("active");
+        clearActions(); bot.tx = bot.ty = null; bot.scrMode = "face";
+        bot.mode = "zeroG"; bot.zgStg = "whoa"; bot.zgT = 2.4;
+        bot.vz = 95; bot.vx = (Math.random() - 0.5) * 40;
+        bot.emotion = "startled"; bot.emoT = 2.5; bot.tHeadTilt = (Math.random() > 0.5 ? 1 : -1) * 0.14;
+        speakWhoa();
+      } else {
+        zgBtn.textContent = "Zero-G: OFF"; zgBtn.classList.remove("active");
+        clearActions(); bot.mode = "idle"; bot.modeT = 1.6; bot.tWheelie = 0; bot.tHeadTilt = 0;
+        playWhirr(false);
+      }
+    });
     tvBtn.addEventListener("click", () => {
       initAudio(); bot.inactivity = 0; if (bot.mode === "nap") wakeFromNap();
       tvIdx = (tvIdx + 1) % TV_CH.length; tvOverride = TV_CH[tvIdx]; tvBtn.textContent = TV_LBL[tvOverride];
       if (tvOverride === "msg") { tvMsgIdx = (tvMsgIdx + 1) % TV_MSGS.length; bot.scrTxt = TV_MSGS[tvMsgIdx]; }
-      if (tvOverride === "music" && !ptr.drag && bot.z < 5) { clearActions(); bot.tx = bot.ty = null; startMusic(); }
+      if (tvOverride === "music" && !zeroG && !ptr.drag && bot.z < 5) { clearActions(); bot.tx = bot.ty = null; startMusic(); }
       else { bot.headBob = 3.5; playBuzz(); }
     });
     searchBtn.addEventListener("click", () => {
       initAudio(); bot.inactivity = 0; if (bot.mode === "nap") wakeFromNap(true);
+      if (zeroG) { zeroG = false; zgBtn.textContent = "Zero-G: OFF"; zgBtn.classList.remove("active"); }
       clearActions(); bot.z = bot.vz = bot.vx = 0; bot.scrMode = "face"; bot.tx = bot.ty = null; startSearch();
     });
     moodButtons.forEach((b) => b.addEventListener("click", () => {
       initAudio(); bot.inactivity = 0; if (bot.mode === "nap") wakeFromNap();
       moodButtons.forEach((x) => x.classList.remove("active")); b.classList.add("active");
-      currentMood = b.dataset.mood; deck = []; clearActions(); bot.mode = "idle"; bot.modeT = 1.4; bot.scrMode = "face"; bot.headBob = 6;
-      if (currentMood === "silly") { bot.vz = 180; bot.emotion = "happy"; bot.emoT = 0.9; }
-      else if (currentMood === "grumpy") { bot.emotion = "grumpy"; bot.emoT = 1.5; bot.tHeadTilt = -0.14; }
-      else { bot.emotion = "normal"; bot.emoT = 0; bot.tHeadTilt = 0; }
+      currentMood = b.dataset.mood; deck = []; clearActions(); bot.scrMode = "face"; bot.headBob = 6;
+      if (zeroG) { bot.mode = "zeroG"; bot.zgStg = "float"; bot.zgT = 1.2; }
+      else {
+        bot.mode = "idle"; bot.modeT = 1.4;
+        if (currentMood === "silly") { bot.vz = 180; bot.emotion = "happy"; bot.emoT = 0.9; }
+        else if (currentMood === "grumpy") { bot.emotion = "grumpy"; bot.emoT = 1.5; bot.tHeadTilt = -0.14; }
+        else { bot.emotion = "normal"; bot.emoT = 0; bot.tHeadTilt = 0; }
+      }
       speakRobot("talk");
     }));
 
@@ -310,6 +358,11 @@
         bot.vx = bot.vy = bot.vz = 0; bot.boost = 1; clearActions(); bot.mode = "carried"; bot.scrMode = "face"; bot.tx = bot.ty = null;
         bot.emotion = currentMood === "grumpy" ? "grumpy" : "startled"; bot.emoT = 0.6;
         canvas.classList.add("grabbing"); canvas.setPointerCapture(e.pointerId); speakRobot("pickup");
+      } else if (zeroG) {
+        const tx = clamp(e.clientX, 65, width - 65), tz = clamp(bot.y - e.clientY, 20, Math.max(80, bot.y - 125));
+        pings.push({ x: tx, y: bot.y - tz, life: 0.65, max: 0.65, turbo: true });
+        bot.mode = "zeroG"; bot.zgStg = "float"; bot.zgT = 1.8 + Math.random() * 1.5; bot.emotion = "curious"; bot.emoT = 1.0;
+        fireZeroGJet(tx, tz);
       } else if (e.clientY >= floorTop + 10) {
         const tx = clamp(e.clientX, 60, width - 60), ty = clamp(e.clientY, floorTop + 22, floorBottom - 10), dtTap = now - ptr.tapT;
         bot.boost = dtTap < 680 ? Math.min(3.1, bot.boost + (Math.hypot(tx - ptr.tapX, ty - ptr.tapY) < 240 ? 0.68 : 0.42) * Math.max(0.75, 1.35 - dtTap / 680)) : 1.0;
@@ -338,13 +391,14 @@
     });
     function releasePtr(e) {
       if (ptr.drag) {
-        if (performance.now() - ptr.dt < 200 && Math.hypot(ptr.x - ptr.dx, ptr.y - ptr.dy) < 12 && bot.z < 12) {
+        if (performance.now() - ptr.dt < 200 && Math.hypot(ptr.x - ptr.dx, ptr.y - ptr.dy) < 12 && bot.z < 12 && !zeroG) {
           bot.vz = 230; bot.vx = (Math.random() - 0.5) * 90; bot.emotion = currentMood === "grumpy" ? "grumpy" : "startled"; bot.emoT = 0.7; playBuzz();
         } else if (ptr.hist.length >= 2) {
-          const f = ptr.hist[0], l = ptr.hist[ptr.hist.length - 1], dt = Math.max((l.t - f.t) / 1000, 0.016);
-          bot.vx = clamp((l.x - f.x) / dt, -1250, 1250); bot.vz = clamp(-(l.y - f.y) / dt, -1250, 1250);
+          const f = ptr.hist[0], l = ptr.hist[ptr.hist.length - 1], dt = Math.max((l.t - f.t) / 1000, 0.016), cap = zeroG ? 520 : 1250;
+          bot.vx = clamp((l.x - f.x) / dt, -cap, cap); bot.vz = clamp(-(l.y - f.y) / dt, -cap, cap);
         }
-        bot.mode = "idle"; bot.modeT = 1.6;
+        if (zeroG) { bot.mode = "zeroG"; bot.zgStg = "float"; bot.zgT = 1.5; }
+        else { bot.mode = "idle"; bot.modeT = 1.6; }
       }
       ptr.drag = false; canvas.classList.remove("grabbing"); try { canvas.releasePointerCapture(e.pointerId); } catch {}
     }
@@ -419,8 +473,7 @@
         else { bug.x = clamp(bug.x + Math.sin(bug.p * 0.08) * 28 * dt, 50, width - 50); bug.y = clamp(bug.y + Math.cos(bug.p * 0.06) * 14 * dt, floorTop + 20, floorBottom - 16); bug.z = 26 + Math.sin(bug.p * 0.14) * 9; if (bug.life <= 0) escapeBug(); }
       }
       if (bot.mouthTalk > 0) bot.mouthTalk = Math.max(0, bot.mouthTalk - dt);
-      if (bot.emoT > 0 && --bot.emoT <= 0 && !ptr.drag) bot.emotion = currentMood === "grumpy" ? "grumpy" : "normal";
-      if (bot.emoT > 0) { bot.emoT += 1 - dt; if (bot.emoT <= 0 && !ptr.drag) bot.emotion = currentMood === "grumpy" ? "grumpy" : "normal"; } // keep exact dt
+      if (bot.emoT > 0) { bot.emoT -= dt; if (bot.emoT <= 0 && !ptr.drag) bot.emotion = currentMood === "grumpy" ? "grumpy" : "normal"; }
       if (bot.scrT > 0) { bot.scrT -= dt; if (bot.scrT <= 0) bot.scrMode = "face"; }
       if (bot.recPending) { bot.recT -= dt; if (bot.recT <= 0) { bot.recPending = false; bot.tHeadTilt = 0; playWhirr(true); speakRobot("recover"); } }
       bot.blinkT -= dt; if (bot.blinkT <= 0) { bot.blinking = !bot.blinking; bot.blinkT = bot.blinking ? 0.09 : 2.2 + Math.random() * 3.8; }
@@ -430,7 +483,40 @@
 
       if (!ptr.drag) {
         bot.inactivity += dt;
-        if (bot.z > 0 || bot.vz > 0) {
+        if (zeroG) {
+          // ZERO GRAVITY FLOATING + SWIMMING + HISSING AIR JETS!
+          const maxZ = Math.max(70, bot.y - 125);
+          bot.x += bot.vx * dt; bot.z += bot.vz * dt;
+          bot.vx *= Math.pow(0.986, dt * 60); bot.vz *= Math.pow(0.986, dt * 60);
+          if (bot.x < 55 || bot.x > width - 55) { bot.x = clamp(bot.x, 55, width - 55); bot.vx = -bot.vx * 0.65; if (Math.abs(bot.vx) > 35) playClink(); }
+          if (bot.z < 12) { bot.z = 12; bot.vz = Math.abs(bot.vz) * 0.65 + 14; }
+          if (bot.z > maxZ) { bot.z = maxZ; bot.vz = -Math.abs(bot.vz) * 0.65 - 10; }
+          if (tiltEnabled && tiltHasData) {
+            const tx = Math.abs(tiltX) > 3.2 ? clamp(tiltX - Math.sign(tiltX) * 3.2, -35, 35) : 0;
+            const ty = Math.abs(tiltY) > 3.2 ? clamp(tiltY - Math.sign(tiltY) * 3.2, -35, 35) : 0;
+            bot.vx += tx * 16 * dt; bot.vz -= ty * 14 * dt;
+          }
+          if (bot.jetEmitT > 0) {
+            bot.jetEmitT -= dt;
+            if ((dustT -= dt) <= 0) {
+              dustT = 0.028; const s = depthScale(bot.y);
+              spawnDust(bot.x + bot.jetVx * 18 * s, bot.y - bot.z - 34 * s, bot.jetVx * 135, -bot.jetVz * 135, true);
+            }
+          }
+          bot.zgT -= dt;
+          if (bot.zgStg === "whoa") {
+            bot.tWheelie = Math.sin(tNow * 2.2) * 0.16; bot.tFacing = Math.sin(tNow * 1.8) * 0.45;
+            if (bot.zgT <= 0) { bot.zgStg = "float"; bot.zgT = 1.2 + Math.random() * 1.4; bot.tHeadTilt = 0; }
+          } else {
+            bot.tWheelie = clamp(bot.vx * 0.0022, -0.32, 0.32) + Math.sin(tNow * 1.2) * 0.07;
+            if (bot.zgT <= 0) {
+              bot.zgT = 1.8 + Math.random() * 2.2;
+              const tx = clamp(80 + Math.random() * (width - 160), 70, width - 70), tz = 28 + Math.random() * Math.max(40, maxZ - 35);
+              fireZeroGJet(tx, tz);
+              if (Math.random() < 0.45) speakMumble();
+            }
+          }
+        } else if (bot.z > 0 || bot.vz > 0) {
           bot.vz -= 1750 * dt; bot.z += bot.vz * dt; bot.x += bot.vx * dt; bot.vx *= Math.pow(0.985, dt * 60);
           if (bot.mode === "musicSway") { bot.danceT += dt; bot.modeT -= dt; }
           if (bot.x < 50 || bot.x > width - 50) { bot.x = clamp(bot.x, 50, width - 50); bot.vx = -bot.vx * 0.5; if (audioReady()) tone(audioCtx.currentTime, 260, 140, 0.08, 0.06, "triangle", 900); }
@@ -580,6 +666,7 @@
 
       let tLean = 0;
       if (bot.mode === "musicSway") { const bp = bot.danceT / 0.44; tLean = Math.sin(bp * Math.PI) * 0.16; bot.tHeadTilt = -Math.sin(bp * Math.PI) * 0.14; }
+      else if (zeroG) tLean = clamp(bot.vx * 0.001, -0.14, 0.14);
       else if (bot.tiltSliding) tLean = clamp(bot.vx * 0.00045, -0.18, 0.18);
       else if (bot.wlfStg === "chills" || bot.wlfStg === "scare") tLean = -wolf.side * 0.09;
       else if (bot.searchStg === "sweep1" || bot.searchStg === "sweep2") tLean = bot.facing * 0.08;
@@ -588,7 +675,10 @@
       bot.headTilt += (bot.tHeadTilt - bot.headTilt) * Math.min(1, dt * 9);
 
       let aL = 0.22, aR = 0.22, tapR = 0;
-      if ((bot.z > 10 && bot.mode !== "musicSway") || bot.whlStg === "pop") { aL = -0.8 + Math.sin(tNow * 18) * 0.65; aR = -0.8 - Math.sin(tNow * 18) * 0.65; }
+      if (zeroG && !ptr.drag) {
+        if (bot.zgStg === "whoa") { aL = -1.2 + Math.sin(tNow * 11) * 0.85; aR = -1.2 - Math.sin(tNow * 11) * 0.85; bot.treadPhase += dt * 9; }
+        else { aL = -0.75 + Math.sin(tNow * 3.5) * 0.45; aR = -0.75 - Math.sin(tNow * 3.5) * 0.45; }
+      } else if ((bot.z > 10 && bot.mode !== "musicSway") || bot.whlStg === "pop") { aL = -0.8 + Math.sin(tNow * 18) * 0.65; aR = -0.8 - Math.sin(tNow * 18) * 0.65; }
       else if (bot.tiltSliding && Math.abs(bot.vx) > 95) { aL = -0.9 + Math.sin(tNow * 14) * 0.45; aR = -0.9 - Math.sin(tNow * 14) * 0.45; }
       else if (bot.wlfStg === "scare" || bot.wlfStg === "chills") aL = aR = -1.25;
       else if (bot.wlfStg === "creep") aL = aR = -0.45;
@@ -607,7 +697,8 @@
       bot.armL += (aL - bot.armL) * Math.min(1, dt * 14); bot.armR += (aR - bot.armR) * Math.min(1, dt * 16); bot.tapReach += (tapR - bot.tapReach) * Math.min(1, dt * 18);
 
       const hit = hitCenter(); let lx = 0, ly = 0;
-      if (bot.mode === "wolfPeek" && wolf.active && bot.wlfStg !== "peek") { lx = wolf.side * 5.2; ly = (wolf.y - hit.y) * 0.04; }
+      if (zeroG && bot.zgStg === "whoa") { lx = Math.sin(tNow * 4.5) * 5.2; ly = Math.cos(tNow * 3.2) * 3.5; }
+      else if (bot.mode === "wolfPeek" && wolf.active && bot.wlfStg !== "peek") { lx = wolf.side * 5.2; ly = (wolf.y - hit.y) * 0.04; }
       else if (bot.mode === "huntBug" && bug.active) { const dx = bug.x - hit.x, dy = bug.y - bug.z - hit.y, d = Math.max(1, Math.hypot(dx, dy)); lx = (dx / d) * 5.2; ly = (dy / d) * 4.5; }
       else if (bot.scanActive) { const dx = bot.spotX - hit.x, dy = bot.spotY - hit.y, d = Math.max(1, Math.hypot(dx, dy)); lx = (dx / d) * 5; ly = Math.max(2.5, (dy / d) * 4.8); }
       else if (bot.boltStg === "spot" || bot.boltStg === "reach") { lx = 3; ly = 4.8; } else if (bot.boltStg === "examine") { lx = 2; ly = 1.5; }
@@ -635,7 +726,8 @@
       const rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
       ctx.beginPath(); ctx.moveTo(x + rr, y); ctx.lineTo(x + w - rr, y); ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
       ctx.lineTo(x + w, y + h - rr); ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
-      ctx.lineTo(x + rr, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - rr); ctx.lineTo(x, y + rr); ctx.quadraticCurveTo(x, y, x + rr, y); ctx.closePath();
+      ctx.lineTo(x + rr, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+      ctx.lineTo(x, y + rr); ctx.quadraticCurveTo(x, y, x + rr, y); ctx.closePath();
     }
     function box3D(cx, cy, w, h, r, facing, depth, grad, vents) {
       const turn = clamp(facing, -1, 1), at = Math.abs(turn), sx = turn * depth * 0.5, fw = w * (1 - at * 0.14), sw = at * depth;
@@ -666,28 +758,31 @@
       ctx.restore();
       for (const p of pings) {
         const pr = 1 - p.life / p.max; ctx.strokeStyle = p.turbo ? `rgba(52,211,153,${0.85 * (1 - pr)})` : `rgba(56,189,248,${0.7 * (1 - pr)})`; ctx.lineWidth = p.turbo ? 2.5 : 2;
-        ctx.beginPath(); ctx.ellipse(p.x, p.y, 8 + pr * 30, (8 + pr * 30) * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
-        if (p.turbo) { ctx.beginPath(); ctx.ellipse(p.x, p.y, 4 + pr * 18, (4 + pr * 18) * 0.42, 0, 0, Math.PI * 2); ctx.stroke(); }
+        ctx.beginPath(); ctx.ellipse(p.x, p.y, 8 + pr * 30, (8 + pr * 30) * 0.42, 0, 0, 6.283); ctx.stroke();
+        if (p.turbo) { ctx.beginPath(); ctx.ellipse(p.x, p.y, 4 + pr * 18, (4 + pr * 18) * 0.42, 0, 0, 6.283); ctx.stroke(); }
       }
-      for (const d of dust) { ctx.fillStyle = `rgba(148,163,184,${0.28 * (d.life / d.max)})`; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill(); }
+      for (const d of dust) {
+        ctx.fillStyle = d.jet ? `rgba(224,242,254,${0.48 * (d.life / d.max)})` : `rgba(148,163,184,${0.28 * (d.life / d.max)})`;
+        ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 6.283); ctx.fill();
+      }
     }
     function drawWolf() {
       if (!wolf.active || wolf.peek <= 0.01) return;
       ctx.save();
       if (wolf.side < 0) ctx.translate((-1 + wolf.peek) * 62, wolf.y); else { ctx.translate(width + (1 - wolf.peek) * 62, wolf.y); ctx.scale(-1, 1); }
       const au = ctx.createRadialGradient(18, -10, 4, 18, -10, 68); au.addColorStop(0, "rgba(0,0,0,0.75)"); au.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = au; ctx.beginPath(); ctx.arc(18, -10, 68, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = au; ctx.beginPath(); ctx.arc(18, -10, 68, 0, 6.283); ctx.fill();
       ctx.fillStyle = "#0b0d12"; ctx.beginPath(); ctx.moveTo(-10, 62); ctx.lineTo(-10, -48); ctx.lineTo(14, -56); ctx.lineTo(22, -82); ctx.lineTo(31, -52);
       ctx.lineTo(38, -74); ctx.lineTo(42, -45); ctx.lineTo(54, -22); ctx.lineTo(46, -15); ctx.lineTo(58, -6); ctx.lineTo(52, 8); ctx.lineTo(36, 16); ctx.lineTo(30, 38); ctx.lineTo(16, 62);
       ctx.closePath(); ctx.fill(); ctx.strokeStyle = "#262d3d"; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.fillStyle = "#161b24"; ctx.beginPath(); ctx.moveTo(28, -24); ctx.lineTo(58, -18); ctx.lineTo(54, -8); ctx.lineTo(28, -6); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#05070a"; ctx.beginPath(); ctx.arc(56, -17, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#05070a"; ctx.beginPath(); ctx.arc(56, -17, 3.2, 0, 6.283); ctx.fill();
       ctx.fillStyle = "#e2e8f0"; ctx.beginPath(); ctx.moveTo(36, -8); ctx.lineTo(39, -1); ctx.lineTo(42, -8); ctx.moveTo(46, -9); ctx.lineTo(49, -2); ctx.lineTo(52, -9); ctx.fill();
       const gl = 0.75 + Math.sin(performance.now() * 0.01) * 0.25;
-      ctx.fillStyle = `rgba(239,68,68,${0.4 * gl})`; ctx.beginPath(); ctx.arc(34, -33, 9, 0, Math.PI * 2); ctx.arc(46, -32, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(239,68,68,${0.4 * gl})`; ctx.beginPath(); ctx.arc(34, -33, 9, 0, 6.283); ctx.arc(46, -32, 8, 0, 6.283); ctx.fill();
       ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.moveTo(28, -36); ctx.lineTo(38, -32); ctx.lineTo(30, -29); ctx.closePath(); ctx.moveTo(42, -33); ctx.lineTo(51, -35); ctx.lineTo(48, -29); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#fef08a"; ctx.beginPath(); ctx.arc(33.5, -32.5, 1.5, 0, Math.PI * 2); ctx.arc(46.5, -32, 1.4, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#141821"; ctx.beginPath(); ctx.ellipse(10, 32, 14, 11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fef08a"; ctx.beginPath(); ctx.arc(33.5, -32.5, 1.5, 0, 6.283); ctx.arc(46.5, -32, 1.4, 0, 6.283); ctx.fill();
+      ctx.fillStyle = "#141821"; ctx.beginPath(); ctx.ellipse(10, 32, 14, 11, 0, 0, 6.283); ctx.fill();
       ctx.fillStyle = "#cbd5e1"; for (let c = 0; c < 4; c++) { const cy = 22 + c * 6; ctx.beginPath(); ctx.moveTo(18, cy); ctx.lineTo(29, cy + 1.5); ctx.lineTo(18, cy + 3.5); ctx.closePath(); ctx.fill(); }
       ctx.restore();
     }
@@ -696,7 +791,7 @@
       const cfg = MOODS[currentMood], s = depthScale(bot.spotY), rx = 48 * s, ry = 18 * s;
       ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.translate(bot.spotX, bot.spotY); ctx.scale(1, ry / rx);
       const g = ctx.createRadialGradient(0, 0, 2, 0, 0, rx); g.addColorStop(0, "rgba(240,249,255,0.65)"); g.addColorStop(0.45, `rgba(${cfg.beamRgb},0.4)`); g.addColorStop(1, `rgba(${cfg.beamRgb},0)`);
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, rx, 0, 6.283); ctx.fill(); ctx.restore();
     }
     function drawBeams() {
       if (!bot.scanActive || bot.z >= 5) return;
@@ -709,21 +804,21 @@
         ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(ex - 2.6 * sc, ey); ctx.lineTo(ex + 2.6 * sc, ey); ctx.lineTo(bot.spotX + off + ts, bot.spotY); ctx.lineTo(bot.spotX + off - ts, bot.spotY); ctx.closePath(); ctx.fill();
       });
       const t = performance.now() * 0.001; ctx.fillStyle = "rgba(255,255,255,0.52)";
-      for (let m = 0; m < 5; m++) { const f = 0.28 + ((m * 0.17 + t * 0.15) % 0.62); ctx.beginPath(); ctx.arc(cx + (bot.spotX - cx) * f + Math.sin(t * 2.5 + m * 2) * 12 * f, ey + (bot.spotY - ey) * f, 1.4, 0, Math.PI * 2); ctx.fill(); }
+      for (let m = 0; m < 5; m++) { const f = 0.28 + ((m * 0.17 + t * 0.15) % 0.62); ctx.beginPath(); ctx.arc(cx + (bot.spotX - cx) * f + Math.sin(t * 2.5 + m * 2) * 12 * f, ey + (bot.spotY - ey) * f, 1.4, 0, 6.283); ctx.fill(); }
       ctx.restore();
     }
     function drawBug() {
       if (!bug.active) return;
       const s = depthScale(bug.y), bx = bug.x, by = bug.y - bug.z, wf = Math.sin(bug.p) * 3.5 * s;
-      ctx.save(); ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath(); ctx.ellipse(bug.x, bug.y + 2, 4 * s, 1.8 * s, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "rgba(163,230,53,0.28)"; ctx.beginPath(); ctx.arc(bx, by, 7 * s, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath(); ctx.ellipse(bug.x, bug.y + 2, 4 * s, 1.8 * s, 0, 0, 6.283); ctx.fill();
+      ctx.fillStyle = "rgba(163,230,53,0.28)"; ctx.beginPath(); ctx.arc(bx, by, 7 * s, 0, 6.283); ctx.fill();
       ctx.fillStyle = "rgba(226,232,240,0.75)"; ctx.fillRect(bx - 4 * s, by - 2 * s + wf * 0.3, 3 * s, 2 * s); ctx.fillRect(bx + s, by - 2 * s - wf * 0.3, 3 * s, 2 * s);
       ctx.fillStyle = "#bef264"; ctx.fillRect(bx - 1.8 * s, by - 1.8 * s, 3.6 * s, 3.6 * s); ctx.restore();
     }
     function drawDebrisItem(d) {
       const s = depthScale(d.y), ss = Math.max(0.35, 1 - d.z / 200);
       ctx.save(); ctx.globalAlpha = Math.min(1, d.life / 0.45);
-      ctx.fillStyle = `rgba(0,0,0,${0.38 * ss})`; ctx.beginPath(); ctx.ellipse(d.x, d.y + 2, 5 * s * ss, 2 * s * ss, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(0,0,0,${0.38 * ss})`; ctx.beginPath(); ctx.ellipse(d.x, d.y + 2, 5 * s * ss, 2 * s * ss, 0, 0, 6.283); ctx.fill();
       ctx.translate(d.x, d.y - d.z); ctx.rotate(d.rot); ctx.scale(s, s);
       if (d.type === "screw") { ctx.fillStyle = "#94a3b8"; ctx.fillRect(-1.5, -3, 3, 9); ctx.fillStyle = "#e2e8f0"; ctx.beginPath(); ctx.arc(0, -4, 3.6, Math.PI, 0); ctx.fill(); ctx.strokeStyle = "#334155"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-2, -4); ctx.lineTo(2, -4); ctx.stroke(); }
       else if (d.type === "bolt") { ctx.fillStyle = "#64748b"; ctx.fillRect(-2, -2, 4, 8); ctx.fillStyle = "#cbd5e1"; ctx.fillRect(-3.8, -5, 7.6, 3.5); ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 0.8; ctx.strokeRect(-3.8, -5, 7.6, 3.5); }
