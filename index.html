@@ -59,6 +59,7 @@
       grumpy: { led: "#f97316", ledGlow: "rgba(249,115,22,0.52)", beamRgb: "249,115,22", speed: 98, waitMin: 1.8, waitMax: 3.8 }
     };
     let currentMood = "cozy", tvIdx = 0, tvOverride = "auto", tvMsgIdx = 0, zeroG = false, zeroGT = 0;
+    let currentRoom = "workshop", roomFade = 0;
     const TV_CH = ["auto", "dvd", "pong", "music", "radar", "wave", "bsod", "msg"];
     const TV_LBL = { auto: "TV: Auto", dvd: "TV: DVD", pong: "TV: Pong", music: "TV: Music", radar: "TV: Radar", wave: "TV: Wave", bsod: "TV: BSOD", msg: "TV: Msg" };
     const TV_MSGS = ["SYSTEM OK", "FEED RAM", "NO WIFI?!", "ALL GOOD", "01001000"], DVD_COLS = ["#38bdf8", "#34d399", "#f472b6", "#facc15", "#fb923c"];
@@ -377,10 +378,24 @@
     // --- POINTER ---
     const ptr = { x: width / 2, y: height / 2, drag: false, ox: 0, ay: 0, dt: 0, dx: 0, dy: 0, hist: [], pet: 0, tapT: 0, tapX: 0, tapY: 0 };
     const hitCenter = () => { const s = depthScale(bot.y); return { x: bot.x, y: bot.y - bot.z - (50 + bot.neck) * s, r: 64 * s }; };
+    const getRoomArrow = () => {
+      if (currentRoom === "workshop" && bot.x < 130) return { dir: -1, x: 28, y: height * 0.55 };
+      if (currentRoom === "living" && bot.x > width - 130) return { dir: 1, x: width - 28, y: height * 0.55 };
+      return null;
+    };
 
     canvas.addEventListener("pointerdown", (e) => {
       initAudio(); bot.inactivity = 0; if (bot.mode === "nap") wakeFromNap();
       const now = performance.now(); ptr.x = e.clientX; ptr.y = e.clientY; ptr.dt = now; ptr.dx = e.clientX; ptr.dy = e.clientY; ptr.hist = [{ x: e.clientX, y: e.clientY, t: now }];
+      const arr = getRoomArrow();
+      if (arr && Math.hypot(e.clientX - arr.x, e.clientY - arr.y) <= 32) {
+        clearActions(); bug.active = false; debris.length = 0; lasers.length = 0;
+        currentRoom = currentRoom === "workshop" ? "living" : "workshop";
+        bot.x = currentRoom === "living" ? width - 95 : 95;
+        bot.tx = bot.ty = null; bot.vx = 0; roomFade = 1.0;
+        playWhoosh();
+        return;
+      }
       const h = hitCenter();
       if (Math.hypot(e.clientX - h.x, e.clientY - h.y) <= h.r) {
         ptr.drag = true; ptr.ox = bot.x - e.clientX; ptr.ay = e.clientY + bot.z;
@@ -495,6 +510,7 @@
     function update(dt) {
       const cfg = MOODS[currentMood], tNow = performance.now() * 0.001;
       bot.chestP += dt * (bot.mode === "nap" ? 1.1 : 3.2); bot.moveSpd = 0; bot.tiltSliding = false;
+      if (roomFade > 0) roomFade = Math.max(0, roomFade - dt * 2.8);
       if (tiltCooldown > 0) tiltCooldown -= dt;
       if (zeroG) zeroGT += dt;
       if (wolf.active) {
@@ -935,20 +951,57 @@
       return { fx: cx + sx, fw };
     }
     function drawEnv() {
-      const wg = ctx.createLinearGradient(0, 0, 0, floorTop); wg.addColorStop(0, "#0b0e14"); wg.addColorStop(1, "#171c26");
-      ctx.fillStyle = wg; ctx.fillRect(0, 0, width, floorTop);
-      ctx.strokeStyle = "rgba(255,255,255,0.03)"; ctx.lineWidth = 1;
-      for (let x = 80; x < width; x += 140) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, floorTop); ctx.stroke(); }
-      const gl = ctx.createRadialGradient(width * 0.5, floorTop * 0.55, 20, width * 0.5, floorTop, width * 0.65);
-      gl.addColorStop(0, "rgba(148,163,184,0.08)"); gl.addColorStop(1, "rgba(15,18,24,0)"); ctx.fillStyle = gl; ctx.fillRect(0, 0, width, height);
-      const fg = ctx.createLinearGradient(0, floorTop, 0, height); fg.addColorStop(0, "#141923"); fg.addColorStop(1, "#1e2533");
-      ctx.fillStyle = fg; ctx.fillRect(0, floorTop, width, height - floorTop);
-      ctx.fillStyle = "#262f3f"; ctx.fillRect(0, floorTop - 6, width, 6); ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, floorTop - 6, width, 1);
-      ctx.save(); ctx.beginPath(); ctx.rect(0, floorTop, width, height - floorTop); ctx.clip();
-      ctx.strokeStyle = "rgba(148,163,184,0.075)"; ctx.lineWidth = 1;
-      for (let i = -14; i <= 14; i++) { ctx.beginPath(); ctx.moveTo(width * 0.5, height * 0.06); ctx.lineTo(width * 0.5 + i * (width / 10), height + 40); ctx.stroke(); }
-      for (let r = 1; r <= 8; r++) { const y = floorTop + Math.pow(r / 8, 1.55) * (height - floorTop); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
-      ctx.restore();
+      if (currentRoom === "living") {
+        // COZY LIVING ROOM
+        const wg = ctx.createLinearGradient(0, 0, 0, floorTop); wg.addColorStop(0, "#15111c"); wg.addColorStop(1, "#241d2e");
+        ctx.fillStyle = wg; ctx.fillRect(0, 0, width, floorTop);
+        // Starry night window
+        const wx = width * 0.5 - 75, wy = Math.max(48, floorTop - 135), ww = 150, wh = 95;
+        ctx.fillStyle = "#090d16"; rrect(wx, wy, ww, wh, 6); ctx.fill();
+        ctx.strokeStyle = "#3b2f4a"; ctx.lineWidth = 4; ctx.stroke();
+        ctx.fillStyle = "rgba(248,250,252,0.7)";
+        for (let s = 0; s < 14; s++) { ctx.beginPath(); ctx.arc(wx + 14 + ((s * 37) % (ww - 28)), wy + 12 + ((s * 23) % (wh - 24)), (s % 3 === 0 ? 1.5 : 0.9), 0, 6.283); ctx.fill(); }
+        ctx.fillStyle = "#fef08a"; ctx.beginPath(); ctx.arc(wx + ww - 28, wy + 24, 9, 0, 6.283); ctx.fill();
+        ctx.strokeStyle = "#3b2f4a"; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(wx + ww * 0.5, wy); ctx.lineTo(wx + ww * 0.5, wy + wh); ctx.moveTo(wx, wy + wh * 0.5); ctx.lineTo(wx + ww, wy + wh * 0.5); ctx.stroke();
+        // Warm floor lamp on left
+        const lx = Math.max(55, width * 0.16), ly = floorTop - 8;
+        ctx.strokeStyle = "#475569"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx, ly - 88); ctx.stroke();
+        ctx.fillStyle = "#f59e0b"; ctx.beginPath(); ctx.moveTo(lx - 16, ly - 84); ctx.lineTo(lx + 16, ly - 84); ctx.lineTo(lx + 11, ly - 104); ctx.lineTo(lx - 11, ly - 104); ctx.closePath(); ctx.fill();
+        const lg = ctx.createRadialGradient(lx, ly - 84, 6, lx, ly - 50, 180);
+        lg.addColorStop(0, "rgba(251,191,36,0.22)"); lg.addColorStop(1, "rgba(251,191,36,0)");
+        ctx.fillStyle = lg; ctx.fillRect(0, 0, width, height);
+        // Couch silhouette
+        const cx = width * 0.5, cy = floorTop - 4;
+        ctx.fillStyle = "#2d2238"; rrect(cx - 86, cy - 42, 172, 42, 10); ctx.fill();
+        ctx.fillStyle = "#3b2c4a"; rrect(cx - 78, cy - 22, 156, 22, 6); ctx.fill();
+        // Hardwood floor
+        const fg = ctx.createLinearGradient(0, floorTop, 0, height); fg.addColorStop(0, "#241914"); fg.addColorStop(1, "#36251d");
+        ctx.fillStyle = fg; ctx.fillRect(0, floorTop, width, height - floorTop);
+        ctx.fillStyle = "#3d2b22"; ctx.fillRect(0, floorTop - 6, width, 6);
+        ctx.save(); ctx.beginPath(); ctx.rect(0, floorTop, width, height - floorTop); ctx.clip();
+        ctx.strokeStyle = "rgba(0,0,0,0.22)"; ctx.lineWidth = 1;
+        for (let r = 1; r <= 9; r++) { const y = floorTop + Math.pow(r / 9, 1.4) * (height - floorTop); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
+        // Cozy rug
+        ctx.fillStyle = "#4c1d24"; ctx.beginPath(); ctx.ellipse(width * 0.5, (floorTop + floorBottom) * 0.52, Math.min(220, width * 0.34), (floorBottom - floorTop) * 0.28, 0, 0, 6.283); ctx.fill();
+        ctx.strokeStyle = "#7f1d1d"; ctx.lineWidth = 3; ctx.stroke();
+        ctx.restore();
+      } else {
+        const wg = ctx.createLinearGradient(0, 0, 0, floorTop); wg.addColorStop(0, "#0b0e14"); wg.addColorStop(1, "#171c26");
+        ctx.fillStyle = wg; ctx.fillRect(0, 0, width, floorTop);
+        ctx.strokeStyle = "rgba(255,255,255,0.03)"; ctx.lineWidth = 1;
+        for (let x = 80; x < width; x += 140) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, floorTop); ctx.stroke(); }
+        const gl = ctx.createRadialGradient(width * 0.5, floorTop * 0.55, 20, width * 0.5, floorTop, width * 0.65);
+        gl.addColorStop(0, "rgba(148,163,184,0.08)"); gl.addColorStop(1, "rgba(15,18,24,0)"); ctx.fillStyle = gl; ctx.fillRect(0, 0, width, height);
+        const fg = ctx.createLinearGradient(0, floorTop, 0, height); fg.addColorStop(0, "#141923"); fg.addColorStop(1, "#1e2533");
+        ctx.fillStyle = fg; ctx.fillRect(0, floorTop, width, height - floorTop);
+        ctx.fillStyle = "#262f3f"; ctx.fillRect(0, floorTop - 6, width, 6); ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(0, floorTop - 6, width, 1);
+        ctx.save(); ctx.beginPath(); ctx.rect(0, floorTop, width, height - floorTop); ctx.clip();
+        ctx.strokeStyle = "rgba(148,163,184,0.075)"; ctx.lineWidth = 1;
+        for (let i = -14; i <= 14; i++) { ctx.beginPath(); ctx.moveTo(width * 0.5, height * 0.06); ctx.lineTo(width * 0.5 + i * (width / 10), height + 40); ctx.stroke(); }
+        for (let r = 1; r <= 8; r++) { const y = floorTop + Math.pow(r / 8, 1.55) * (height - floorTop); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
+        ctx.restore();
+      }
       for (const p of pings) {
         const pr = 1 - p.life / p.max; ctx.strokeStyle = p.turbo ? `rgba(52,211,153,${0.85 * (1 - pr)})` : `rgba(56,189,248,${0.7 * (1 - pr)})`; ctx.lineWidth = p.turbo ? 2.5 : 2;
         ctx.beginPath(); ctx.ellipse(p.x, p.y, 8 + pr * 30, (8 + pr * 30) * 0.42, 0, 0, 6.283); ctx.stroke();
@@ -1253,6 +1306,16 @@
       for (const d of debris) if (d.y > bot.y) drawDebrisItem(d);
       for (const r of ripples) { const p = 1 - r.life / r.max, a = 0.8 * (1 - p); ctx.strokeStyle = `rgba(226,232,240,${a})`; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(r.x, r.y, 4 + p * 30, 0, 6.283); ctx.stroke(); ctx.strokeStyle = `rgba(56,189,248,${a * 0.5})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(r.x, r.y, 2 + p * 18, 0, 6.283); ctx.stroke(); }
       for (const s of sparks) { ctx.fillStyle = `rgba(250,204,21,${s.life / s.max})`; ctx.beginPath(); ctx.arc(s.x, s.y, 2.2, 0, 6.283); ctx.fill(); }
+      const arr = getRoomArrow();
+      if (arr) {
+        ctx.save(); ctx.globalAlpha = 0.45 + Math.sin(now * 0.005) * 0.15;
+        ctx.fillStyle = "rgba(15,23,42,0.75)"; ctx.beginPath(); ctx.arc(arr.x, arr.y, 22, 0, 6.283); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = "#f8fafc"; ctx.font = "bold 18px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(arr.dir < 0 ? "◀" : "▶", arr.x, arr.y + 1);
+        ctx.restore();
+      }
+      if (roomFade > 0) { ctx.fillStyle = `rgba(10,12,18,${roomFade})`; ctx.fillRect(0, 0, width, height); }
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
@@ -1260,4 +1323,3 @@
 </body>
 </html>
 ```
-
