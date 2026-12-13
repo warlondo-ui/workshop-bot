@@ -288,7 +288,7 @@
     };
     const dvd = { u: 0.35, v: 0.4, vu: 0.42, vv: 0.55, c: 0 }, pong = { u: 0.5, v: 0.5, vu: 0.72, vv: 0.48, pL: 0.5, pR: 0.5 };
     const bug = { active: false, esc: false, x: 0, y: 0, z: 30, vx: 0, vy: 0, vz: 0, p: 0, life: 0 };
-    const wolf = { active: false, ret: false, scared: false, zg: false, zgDone: false, zgFall: false, zgFaceplant: 0, zgRun: false, zgVy: 0, x: 0, zgX: 0, zgY: 0, zgRot: 0, zgSpin: 0, zgPhase: 0, side: -1, peek: 0, y: height * 0.55 };
+    const wolf = { active: false, ret: false, scared: false, zg: false, zgDone: false, zgFall: false, zgFaceplant: 0, zgRun: false, zgVy: 0, zgVx: 0, x: 0, zgX: 0, zgY: 0, zgRot: 0, zgSpin: 0, zgPhase: 0, side: -1, peek: 0, y: height * 0.55 };
     const pings = [], ripples = [], sparks = [], dust = [], debris = [], lasers = [];
     let deck = [];
 
@@ -500,9 +500,11 @@
       if (wolf.active) {
         if (wolf.zg) {
           wolf.zgPhase += dt * 14;
+          wolf.zgX += wolf.zgVx * dt;
+          wolf.zgVx *= Math.pow(0.985, dt * 60);
           wolf.zgY -= 38 * dt;
           wolf.zgRot += wolf.zgSpin * dt;
-          wolf.x = wolf.zgX + Math.sin(wolf.zgPhase * 0.2) * 18;
+          wolf.x = wolf.zgX + Math.sin(wolf.zgPhase * 0.2) * 14;
           wolf.y = wolf.zgY;
           if (wolf.y < -110) wolf.active = wolf.zg = false;
         } else if (wolf.zgFall) {
@@ -527,7 +529,8 @@
         wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.zg = true; wolf.zgDone = true;
         wolf.zgFall = false; wolf.zgFaceplant = 0; wolf.zgRun = false;
         wolf.side = Math.random() > 0.5 ? -1 : 1; wolf.peek = 1;
-        wolf.zgX = wolf.side < 0 ? 75 + Math.random() * 55 : width - 75 - Math.random() * 55;
+        wolf.zgX = wolf.side < 0 ? -80 : width + 80;
+        wolf.zgVx = -wolf.side * 75;
         wolf.zgY = height * 0.38; wolf.zgRot = 0;
         wolf.zgSpin = (Math.random() > 0.5 ? 1 : -1) * (4.5 + Math.random() * 2.5);
         wolf.zgPhase = 0; wolf.x = wolf.zgX; wolf.y = wolf.zgY;
