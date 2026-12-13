@@ -58,7 +58,7 @@
       silly: { led: "#34d399", ledGlow: "rgba(52,211,153,0.52)", beamRgb: "52,211,153", speed: 205, waitMin: 1.0, waitMax: 2.2 },
       grumpy: { led: "#f97316", ledGlow: "rgba(249,115,22,0.52)", beamRgb: "249,115,22", speed: 98, waitMin: 1.8, waitMax: 3.8 }
     };
-    let currentMood = "cozy", tvIdx = 0, tvOverride = "auto", tvMsgIdx = 0, zeroG = false;
+    let currentMood = "cozy", tvIdx = 0, tvOverride = "auto", tvMsgIdx = 0, zeroG = false, zeroGT = 0;
     const TV_CH = ["auto", "dvd", "pong", "music", "radar", "wave", "bsod", "msg"];
     const TV_LBL = { auto: "TV: Auto", dvd: "TV: DVD", pong: "TV: Pong", music: "TV: Music", radar: "TV: Radar", wave: "TV: Wave", bsod: "TV: BSOD", msg: "TV: Msg" };
     const TV_MSGS = ["SYSTEM OK", "FEED RAM", "NO WIFI?!", "ALL GOOD", "01001000"], DVD_COLS = ["#38bdf8", "#34d399", "#f472b6", "#facc15", "#fb923c"];
@@ -287,7 +287,8 @@
       boost: 1.0, moveSpd: 0, recPending: false, recT: 0, tiltSliding: false
     };
     const dvd = { u: 0.35, v: 0.4, vu: 0.42, vv: 0.55, c: 0 }, pong = { u: 0.5, v: 0.5, vu: 0.72, vv: 0.48, pL: 0.5, pR: 0.5 };
-    const bug = { active: false, esc: false, x: 0, y: 0, z: 30, vx: 0, vy: 0, vz: 0, p: 0, life: 0 }, wolf = { active: false, ret: false, scared: false, zg: false, x: 0, zgX: 0, zgY: 0, zgRot: 0, zgSpin: 0, zgPhase: 0, side: -1, peek: 0, y: height * 0.55 };
+    const bug = { active: false, esc: false, x: 0, y: 0, z: 30, vx: 0, vy: 0, vz: 0, p: 0, life: 0 };
+    const wolf = { active: false, ret: false, scared: false, zg: false, zgDone: false, zgFall: false, zgFaceplant: 0, zgRun: false, zgVy: 0, x: 0, zgX: 0, zgY: 0, zgRot: 0, zgSpin: 0, zgPhase: 0, side: -1, peek: 0, y: height * 0.55 };
     const pings = [], ripples = [], sparks = [], dust = [], debris = [], lasers = [];
     let deck = [];
 
@@ -329,13 +330,14 @@
       bot.tapStg = bot.snzStg = bot.bugStg = bot.boltStg = bot.strStg = bot.whlStg = bot.slkStg = bot.searchStg = bot.wlfStg = bot.romanceStg = bot.sillyStg = bot.headTapStg = bot.neckStg = bot.zgStg = "";
       bot.tNeck = 0; bot.tWheelie = 0; bot.scanActive = false; bot.jetEmitT = 0;
       bot.headOffX = bot.headOffY = bot.headOffRot = 0;
-      if (bug.active && !bug.esc) escapeBug(); if (wolf.active) wolf.ret = true;
+      if (bug.active && !bug.esc) escapeBug(); if (wolf.active && !wolf.zg && !wolf.zgFall && !wolf.zgFaceplant && !wolf.zgRun) wolf.ret = true;
     }
 
     zgBtn.addEventListener("click", () => {
       initAudio(); bot.inactivity = 0; if (bot.mode === "nap") wakeFromNap(true);
       zeroG = !zeroG;
       if (zeroG) {
+        zeroGT = 0; wolf.zgDone = false;
         zgBtn.textContent = "Zero-G: ON"; zgBtn.classList.add("active");
         clearActions(); bot.tx = bot.ty = null; bot.scrMode = "face";
         bot.mode = "zeroG"; bot.zgStg = "whoa"; bot.zgT = 2.4;
@@ -345,7 +347,9 @@
       } else {
         zgBtn.textContent = "Zero-G: OFF"; zgBtn.classList.remove("active");
         clearActions(); bot.mode = "idle"; bot.modeT = 1.6; bot.tWheelie = 0; bot.tHeadTilt = 0;
-        if (wolf.zg) wolf.active = wolf.zg = false;
+        if (wolf.active && wolf.zg) {
+          wolf.zg = false; wolf.zgFall = true; wolf.zgVy = 0; wolf.zgRot = 0;
+        }
         playWhirr(false);
       }
     });
@@ -431,7 +435,8 @@
 
     // --- AUTONOMOUS ACTIONS ---
     function startWolf() {
-      wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.zg = false; wolf.side = bot.x >= width * 0.5 ? -1 : 1; wolf.peek = 0; wolf.y = clamp(bot.y - 44, floorTop - 12, floorBottom - 56);
+      wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.zg = false; wolf.zgFall = false; wolf.zgFaceplant = 0; wolf.zgRun = false;
+      wolf.side = bot.x >= width * 0.5 ? -1 : 1; wolf.peek = 0; wolf.y = clamp(bot.y - 44, floorTop - 12, floorBottom - 56);
       bot.mode = "wolfPeek";
       if (currentMood === "grumpy") { bot.wlfStg = "angryApproach"; bot.wlfT = 1.4; bot.emotion = "grumpy"; bot.emoT = 4.5; }
       else { bot.wlfStg = "peek"; bot.wlfT = 0.68; }
@@ -491,6 +496,7 @@
       const cfg = MOODS[currentMood], tNow = performance.now() * 0.001;
       bot.chestP += dt * (bot.mode === "nap" ? 1.1 : 3.2); bot.moveSpd = 0; bot.tiltSliding = false;
       if (tiltCooldown > 0) tiltCooldown -= dt;
+      if (zeroG) zeroGT += dt;
       if (wolf.active) {
         if (wolf.zg) {
           wolf.zgPhase += dt * 14;
@@ -499,12 +505,27 @@
           wolf.x = wolf.zgX + Math.sin(wolf.zgPhase * 0.2) * 18;
           wolf.y = wolf.zgY;
           if (wolf.y < -110) wolf.active = wolf.zg = false;
+        } else if (wolf.zgFall) {
+          wolf.zgVy += 1400 * dt;
+          wolf.y += wolf.zgVy * dt;
+          if (wolf.y >= floorBottom - 40) {
+            wolf.y = floorBottom - 40; wolf.zgFall = false; wolf.zgFaceplant = 2.0;
+            playCrash(0.6); spawnDust(wolf.x, wolf.y + 30);
+          }
+        } else if (wolf.zgFaceplant > 0) {
+          wolf.zgFaceplant -= dt;
+          if (wolf.zgFaceplant <= 0) { wolf.zgRun = true; playDogYelp(); }
+        } else if (wolf.zgRun) {
+          wolf.zgPhase += dt * 18;
+          wolf.x += wolf.side * 260 * dt;
+          if (wolf.x < -90 || wolf.x > width + 90) wolf.active = wolf.zgRun = false;
         } else {
           if (wolf.ret) { wolf.peek = Math.max(0, wolf.peek - dt * 2.6); if (wolf.peek <= 0) wolf.active = wolf.ret = wolf.scared = false; }
           else wolf.peek = Math.min(1, wolf.peek + dt * 2.4);
         }
-      } else if (zeroG && Math.random() < 0.004) {
-        wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.zg = true;
+      } else if (zeroG && !wolf.zgDone && zeroGT > 5 && Math.random() < 0.004) {
+        wolf.active = true; wolf.ret = false; wolf.scared = false; wolf.zg = true; wolf.zgDone = true;
+        wolf.zgFall = false; wolf.zgFaceplant = 0; wolf.zgRun = false;
         wolf.side = Math.random() > 0.5 ? -1 : 1; wolf.peek = 1;
         wolf.zgX = wolf.side < 0 ? 75 + Math.random() * 55 : width - 75 - Math.random() * 55;
         wolf.zgY = height * 0.38; wolf.zgRot = 0;
@@ -938,30 +959,34 @@
     function drawWolf() {
       if (!wolf.active || wolf.peek <= 0.01) return;
       ctx.save();
-      if (wolf.zg) {
+      if (wolf.zg || wolf.zgFall || wolf.zgFaceplant > 0 || wolf.zgRun) {
         ctx.translate(wolf.x, wolf.y);
-        ctx.rotate(wolf.zgRot);
-        ctx.scale(wolf.side > 0 ? -0.78 : 0.78, 0.78);
-        const fl = Math.sin(wolf.zgPhase), fl2 = Math.cos(wolf.zgPhase * 1.15);
-        // Flailing legs
-        ctx.strokeStyle = "#0b0d12"; ctx.lineWidth = 10; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(-6, 52); ctx.lineTo(-14 + fl * 16, 86 + fl2 * 10); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(8, 52); ctx.lineTo(18 - fl * 16, 84 - fl2 * 10); ctx.stroke();
-        // Flailing arms
-        ctx.lineWidth = 8.5;
-        ctx.beginPath(); ctx.moveTo(-12, 8); ctx.lineTo(-34 + fl2 * 14, -12 + fl * 20); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(14, 8); ctx.lineTo(36 - fl2 * 14, -10 - fl * 20); ctx.stroke();
-        // Full torso
-        ctx.fillStyle = "#0b0d12"; ctx.strokeStyle = "#262d3d"; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.ellipse(0, 26, 20, 32, 0, 0, 6.283); ctx.fill(); ctx.stroke();
-        // Head
-        ctx.beginPath(); ctx.moveTo(-16, -2); ctx.lineTo(-14, -36); ctx.lineTo(-6, -44);
-        ctx.lineTo(-2, -62); ctx.lineTo(6, -42); ctx.lineTo(14, -56); ctx.lineTo(18, -36);
-        ctx.lineTo(30, -18); ctx.lineTo(22, -12); ctx.lineTo(32, -4); ctx.lineTo(20, 6); ctx.closePath();
-        ctx.fill(); ctx.stroke();
-        // Wide startled eyes
-        ctx.fillStyle = "#f8fafc"; ctx.beginPath(); ctx.arc(10, -24, 4.2, 0, 6.283); ctx.arc(20, -23, 3.8, 0, 6.283); ctx.fill();
-        ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.arc(10, -24, 1.5, 0, 6.283); ctx.arc(20, -23, 1.4, 0, 6.283); ctx.fill();
+        if (wolf.zgFaceplant > 0) ctx.rotate((wolf.side > 0 ? -1 : 1) * Math.PI * 0.48);
+        else if (wolf.zg) ctx.rotate(wolf.zgRot);
+        const dir = wolf.zgRun ? wolf.side : (wolf.side > 0 ? -1 : 1);
+        ctx.scale(dir * 0.8, 0.8);
+        const fl = (wolf.zg || wolf.zgRun) ? Math.sin(wolf.zgPhase) : 0, fl2 = (wolf.zg || wolf.zgRun) ? Math.cos(wolf.zgPhase * 1.15) : 0;
+        // Legs
+        ctx.strokeStyle = "#0b0d12"; ctx.lineWidth = 11; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(-2, 48); ctx.lineTo(-10 + fl * 18, 84 + fl2 * 10); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(10, 48); ctx.lineTo(18 - fl * 18, 82 - fl2 * 10); ctx.stroke();
+        // Torso + original head/ears/snout/claws
+        ctx.fillStyle = "#0b0d12"; ctx.beginPath();
+        ctx.moveTo(-14, 58); ctx.lineTo(-12, -48); ctx.lineTo(14, -56);
+        ctx.lineTo(22, -82); ctx.lineTo(31, -52); ctx.lineTo(38, -74); ctx.lineTo(42, -45);
+        ctx.lineTo(54, -22); ctx.lineTo(46, -15); ctx.lineTo(58, -6); ctx.lineTo(52, 8);
+        ctx.lineTo(36, 16); ctx.lineTo(26, 38); ctx.lineTo(16, 58);
+        ctx.closePath(); ctx.fill(); ctx.strokeStyle = "#262d3d"; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = "#161b24"; ctx.beginPath(); ctx.moveTo(28, -24); ctx.lineTo(58, -18); ctx.lineTo(54, -8); ctx.lineTo(28, -6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#05070a"; ctx.beginPath(); ctx.arc(56, -17, 3.2, 0, 6.283); ctx.fill();
+        ctx.fillStyle = "#e2e8f0"; ctx.beginPath(); ctx.moveTo(36, -8); ctx.lineTo(39, -1); ctx.lineTo(42, -8); ctx.moveTo(46, -9); ctx.lineTo(49, -2); ctx.lineTo(52, -9); ctx.fill();
+        // Startled/scared eyes
+        ctx.fillStyle = "#f8fafc"; ctx.beginPath(); ctx.arc(34, -33, 4.8, 0, 6.283); ctx.arc(46, -32, 4.3, 0, 6.283); ctx.fill();
+        ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.arc(34, -33, 1.7, 0, 6.283); ctx.arc(46, -32, 1.5, 0, 6.283); ctx.fill();
+        // Flailing arms + claws
+        ctx.strokeStyle = "#0b0d12"; ctx.lineWidth = 9;
+        ctx.beginPath(); ctx.moveTo(10, 12); ctx.lineTo(34 + fl2 * 14, -4 + fl * 18); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-4, 16); ctx.lineTo(-26 - fl2 * 14, 2 - fl * 18); ctx.stroke();
         ctx.restore();
         return;
       }
